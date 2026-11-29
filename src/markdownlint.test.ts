@@ -413,6 +413,49 @@ describe('lint', () => {
       expect(mockRm).toHaveBeenCalledWith(skipConfigFolder, { force: true, recursive: true });
     });
 
+    // The nano-staged tasks hand `docs/04 Settings.md` over as `docs/04?Settings.md`; read literally, that failed with ENOENT.
+    describe('a staged path whose whitespace became a ? placeholder', () => {
+      const placeholderPath = 'docs/04?Settings.md';
+
+      function mockGlobMatches(...matches: string[]): void {
+        mockGlob.mockReturnValue((async function* generateMatches(): AsyncGenerator<string, void> {
+          await noopAsync();
+          yield* matches;
+        })());
+      }
+
+      function getReadSourcePaths(): unknown[] {
+        return mockReadFile.mock.calls.map(([path]) => path).filter((path) => !path.endsWith('linkinator.config.json'));
+      }
+
+      it('reads the real file the placeholder names', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+        mockExistsSync.mockImplementation((path) => !path.includes('?') && !path.endsWith('linkinator.config.json'));
+        mockGlobMatches(String.raw`docs\04 Settings.md`);
+        await lint({ paths: [`/root/${placeholderPath}`] });
+        expect(mockGlob).toHaveBeenCalledWith(placeholderPath, { cwd: '/root' });
+        expect(getReadSourcePaths()).toEqual([resolve('/root', 'docs/04 Settings.md')]);
+        expect(warn).toHaveBeenCalledWith('WARNING: LINK_CHECK_SKIP skips https://mail.tm/en/faq/ in docs/04 Settings.md (entry mail.tm).');
+        expect(getLinkinatorCall()).toEqual(expect.arrayContaining([{ batchedArguments: [placeholderPath] }]));
+      });
+
+      it('reads the path as written when it exists', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+        mockExistsSync.mockReturnValue(true);
+        await lint({ paths: [`/root/${placeholderPath}`] });
+        expect(mockGlob).not.toHaveBeenCalled();
+        expect(getReadSourcePaths()).toEqual([resolve('/root', placeholderPath)]);
+      });
+
+      it('reads the path as written when the placeholder matches nothing', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+        mockExistsSync.mockImplementation((path) => !path.includes('?'));
+        mockGlobMatches();
+        await lint({ paths: [`/root/${placeholderPath}`] });
+        expect(getReadSourcePaths()).toEqual([resolve('/root', placeholderPath)]);
+      });
+    });
+
     it('passes no config and writes nothing when the variable is unset', async () => {
       vi.stubEnv('LINK_CHECK_SKIP', '');
       mockExistsSync.mockReturnValue(true);
