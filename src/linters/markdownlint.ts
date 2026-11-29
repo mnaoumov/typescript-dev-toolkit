@@ -179,6 +179,26 @@ async function getMarkdownFiles(): Promise<string[]> {
     })));
 }
 
+/**
+ * Resolves a path handed to the link check to the files it names, so they can be read.
+ *
+ * The nano-staged tasks write each whitespace or quote character of a staged path as `?`, which its tokenizer
+ * can carry and which `markdownlint-cli2` and `linkinator` glob-expand back to the real file. Read literally,
+ * `docs/04?Settings.md` names no file, so a path that does not exist as written is expanded the same way.
+ *
+ * @param path - The path, relative to the root folder.
+ * @param rootFolder - The root folder.
+ * @returns A {@link Promise} that resolves with the paths to read, relative to the root folder: the path itself when
+ *   it exists or matches nothing, otherwise every file it matches as a glob.
+ */
+async function resolveSourcePaths(path: string, rootFolder: string): Promise<string[]> {
+  if (!path.includes('?') || existsSync(resolve(rootFolder, path))) {
+    return [path];
+  }
+  const matches = await toArray(glob(path, { cwd: rootFolder }));
+  return matches.length > 0 ? matches.map((match) => match.replaceAll('\\', '/')) : [path];
+}
+
 async function runLinkinator(linkCheckFiles: string[], skipConfigFolder: null | string, rootFolder: string): Promise<void> {
   // The server root is always the root folder, and ABSOLUTE. Left to itself, linkinator serves a lone file's own
   // folder, so a single staged file (or a batch of one) 404s every `../` link above it. A relative `.` is no
@@ -250,7 +270,9 @@ async function runLinkinator(linkCheckFiles: string[], skipConfigFolder: null | 
  * @returns A {@link Promise} that resolves with the temporary folder holding the config; the caller removes it.
  */
 async function writeSkipConfig(skipEntries: readonly LinkCheckSkipEntry[], linkCheckFiles: readonly string[], rootFolder: string): Promise<string> {
-  const sourceFiles = await Promise.all(linkCheckFiles.map(async (path) => ({
+  const resolvedSourcePaths = await Promise.all(linkCheckFiles.map(async (path) => await resolveSourcePaths(path, rootFolder)));
+  const sourcePaths = resolvedSourcePaths.flat();
+  const sourceFiles = await Promise.all(sourcePaths.map(async (path) => ({
     content: await readFile(resolve(rootFolder, path), 'utf-8'),
     path
   })));
