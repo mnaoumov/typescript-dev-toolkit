@@ -311,6 +311,9 @@ function buildOgImageMarkup(params: OgCardContent, options: RenderOgImageOptions
       style: {
         background: BACKGROUND_COLOR,
         borderLeft: `${String(BORDER_WIDTH)}px solid ${ACCENT_COLOR}`,
+        // Since satori 0.64 a box is sized as in a browser (`content-box`), so the padding and the
+        // border would otherwise come on top of the 100% size and push the footer off the card.
+        boxSizing: 'border-box',
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
