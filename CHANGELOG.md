@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 11.1.2
+
+This release has 2 fixes and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **deps:** admit satori 0.64 and keep the Open Graph cards inside their frame
+- **markdownlint:** read a staged path with a space under LINK_CHECK_SKIP
+
+### Documentation
+
+- **readme:** add the Support section with the Buy Me a Coffee button
+
 ## 11.1.1
 
 This release has 2 fixes. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
