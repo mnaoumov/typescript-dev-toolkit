@@ -174,11 +174,11 @@ function createFormatterEslint(rules: Linter.RulesRecord, shouldFix: boolean): E
 
 async function getEnabledFormatterRules(ruleIds: readonly string[] = []): Promise<Linter.RulesRecord> {
   const eslint = new ESLint({ cwd: REPOSITORY_ROOT, overrideConfig: defineEslintConfigs(), overrideConfigFile: true });
-  const config = await eslint.calculateConfigForFile(join(REPOSITORY_ROOT, 'src/fixture.tsx')) as Linter.Config;
+  const config = await eslint.calculateConfigForFile(join(REPOSITORY_ROOT, 'src/fixture.tsx'));
   const rules: Linter.RulesRecord = {};
-  for (const [ruleId, entry] of Object.entries(config.rules ?? {})) {
-    const severity = Array.isArray(entry) ? entry[0] : entry;
-    if (entry !== undefined && (ruleId.startsWith('@stylistic/') || ruleIds.includes(ruleId)) && severity !== 0 && severity !== 'off') {
+  for (const [ruleId, entry] of Object.entries(config?.rules ?? {})) {
+    const [severity] = entry;
+    if ((ruleId.startsWith('@stylistic/') || ruleIds.includes(ruleId)) && severity !== 0) {
       rules[ruleId] = entry;
     }
   }

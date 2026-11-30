@@ -17,13 +17,6 @@
       "expect": "^0.11.6",
       "manualCheck": "When the newest @astrojs/markdown-satteri moves to a newer satteri, move this pin, the satteri peer range and @astrojs/markdown-satteri together, and re-run the docs build. Once the peer range drops ^0.10.5, replace the two docs-site `context.setProperty` calls (deprecated in 0.11, which 0.10 needs because it has no `setField`) with `setField` and remove their no-deprecated disables."
     },
-    "fflate": {
-      "section": "overrides",
-      "why": "Clears GHSA-px8p-9vwx-vf98 (fflate unzipSync infinite loop on a malformed ZIP64 archive, >=0.7.0 <0.7.5). Reached only through satori, whose newest release pins fflate at the exact 0.7.3, so no bump reaches the fix. The override admits 0.7.5 and later; satori calls only inflateSync and zlibSync, which 0.8 keeps. NEVER take the `npm audit fix --force` remedy: it downgrades satori to 0.32.0.",
-      "check": "npm view satori dependencies.fflate",
-      "expect": "0.7.3",
-      "manualCheck": "The check reads the exact fflate pin of the newest satori. When it reads 0.7.5 or later, drop the override and this entry, and re-run `npm audit`."
-    },
     "katex": {
       "section": "overrides",
       "why": "Clears GHSA-238p-pmpm-9mq7 (KaTeX trust restrictions bypassed through existing prototype pollution, >=0.11.0 <0.18.2). Reached only through markdownlint -> micromark-extension-math, which declares katex ^0.16.0, so no bump reaches the fix. micromark-extension-math imports katex only in its HTML renderer, which markdownlint never calls (it uses the parser alone), so the forced minor cannot change a lint result. NEVER take the `npm audit fix --force` remedy: it downgrades markdownlint to 0.36.1.",
