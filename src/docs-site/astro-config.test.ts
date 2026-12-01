@@ -41,6 +41,7 @@ interface StarlightStub {
 }
 
 interface StarlightStubComponents {
+  readonly Search: string;
   readonly SiteTitle: string;
 }
 
@@ -89,7 +90,10 @@ describe('defineDocsSiteConfig', () => {
     expect(integration?.options.title).toBe('TypeScript Lib');
     expect(integration?.options.editLink.baseUrl).toBe('https://github.com/mnaoumov/typescript-lib/edit/main/');
     expect(integration?.options.social).toEqual([{ href: 'https://github.com/mnaoumov/typescript-lib', icon: 'github', label: 'GitHub' }]);
-    expect(integration?.options.components.SiteTitle).toBe(`${assets}/components/SiteTitle.astro`);
+    expect(integration?.options.components).toEqual({
+      Search: `${assets}/components/Search.astro`,
+      SiteTitle: `${assets}/components/SiteTitle.astro`
+    });
     expect(integration?.options.customCss).toEqual([`${assets}/styles/global.css`]);
     expect(integration?.options.routeMiddleware).toBe(toPosixPath(join(import.meta.dirname, 'route-data.ts')));
     expect(integration?.options.sidebar).toEqual([

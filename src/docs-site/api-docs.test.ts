@@ -483,6 +483,13 @@ describe('generateApiDocs', () => {
     expect(readPage(fixture, 'no-docs/index.mdx')).not.toContain('@file');
   });
 
+  it('keeps a member page\'s breadcrumb, the only bare copy of the member name, in the search index', () => {
+    const value = readPage(fixture, 'gamma/documented/value.mdx');
+    expect(value).toContain('\n[Documented](/typescript-lib/api/gamma/Documented/) › value\n');
+    expect(value).not.toContain('data-pagefind-ignore');
+    expect(readPage(fixture, 'gamma/worker/run.mdx')).toContain('\n[Worker](/typescript-lib/api/gamma/Worker/) › run\n');
+  });
+
   it('appends backlinks to referenced types', () => {
     expect(readPage(fixture, 'alpha/shape/index.mdx')).toContain('**Links to this page:**');
   });

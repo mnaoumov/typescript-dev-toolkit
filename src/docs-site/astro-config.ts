@@ -56,6 +56,7 @@ export function defineDocsSiteConfig(config: DocsSiteConfig): AstroUserConfig {
     integrations: [
       starlight({
         components: {
+          Search: join(assetsDirectory, 'components', 'Search.astro'),
           SiteTitle: join(assetsDirectory, 'components', 'SiteTitle.astro')
         },
         customCss: [
