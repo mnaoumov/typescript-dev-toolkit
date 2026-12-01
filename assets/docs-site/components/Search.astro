@@ -1,0 +1,25 @@
+---
+/**
+ * Search override: Starlight's own search, plus a guard that keeps exactly one Pagefind UI in the dialog.
+ *
+ * Starlight's `site-search` element mounts Pagefind UI from its constructor, into the GLOBAL `#starlight__search`
+ * selector. Cloning the page (`document.body.cloneNode(true)`, as page-reading browser extensions and tools do)
+ * constructs a copy of that element in the same document, and each copy mounts one more UI into the real dialog: an
+ * empty search field under the results, one per clone. Read from Starlight `0.43.2`.
+ */
+import Default from '@astrojs/starlight/components/Search.astro';
+---
+
+<Default {...Astro.props}><slot /></Default>
+
+<script>
+	const root = document.getElementById('starlight__search');
+	if (root) {
+		const keepFirstSearchUi = (): void => {
+			for (const extraUi of [...root.querySelectorAll(':scope > .pagefind-ui')].slice(1)) {
+				extraUi.remove();
+			}
+		};
+		new MutationObserver(keepFirstSearchUi).observe(root, { childList: true });
+	}
+</script>

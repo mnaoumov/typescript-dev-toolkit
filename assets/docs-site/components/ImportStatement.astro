@@ -8,5 +8,8 @@ interface Props {
 const { text } = Astro.props;
 ---
 
+<!-- Kept out of the search index: the statement repeats the result's title in every excerpt. -->
+<div data-pagefind-ignore>
 <p><strong>Import:</strong></p>
 <Code code={text} lang="ts" />
+</div>

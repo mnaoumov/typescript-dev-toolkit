@@ -205,8 +205,7 @@ export async function generateMemberPages(name: string, info: TypeInfo, allTypes
     lines.push(
       ...componentImports,
       '',
-      // Breadcrumb
-      `[${name}](${getApiDocSettings().basePath}/api/${nsDirectory}/${typeRouteDirectory}/) › ${property.name}`,
+      renderBreadcrumb(name, `${getApiDocSettings().basePath}/api/${nsDirectory}/${typeRouteDirectory}/`, property.name),
       ''
     );
 
@@ -252,8 +251,7 @@ export async function generateMemberPages(name: string, info: TypeInfo, allTypes
     lines.push(
       ...componentImports,
       '',
-      // Breadcrumb
-      `[${name}](${getApiDocSettings().basePath}/api/${nsDirectory}/${typeRouteDirectory}/) › ${overloadKey}`,
+      renderBreadcrumb(name, `${getApiDocSettings().basePath}/api/${nsDirectory}/${typeRouteDirectory}/`, overloadKey),
       ''
     );
 
@@ -760,6 +758,13 @@ function getApiIndexIntro(namespaces: readonly string[]): string {
 
 function getComponentImports(componentNames: readonly string[]): string[] {
   return componentNames.map((componentName) => `import ${componentName} from "${API_COMPONENTS_IMPORT_PREFIX}/${componentName}.astro";`);
+}
+
+// A member page's link back to its type. It stays in the search index, although it repeats the result's title in the
+// excerpt: Pagefind indexes the dotted `<h1>` (`Type.member`) as one word, so this bare member name is the only thing
+// that lets a search find the page by the member's name.
+function renderBreadcrumb(typeName: string, typeUrl: string, memberName: string): string {
+  return `[${typeName}](${typeUrl}) › ${memberName}`;
 }
 
 function renderNamespaceTable(
