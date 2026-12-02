@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 11.1.3
+
+This release has 1 fix and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **docs-site:** keep one Pagefind UI in the search dialog
+
+### Documentation
+
+- **agents:** record why node:test is not a supported test runner
+
 ## 11.1.2
 
 This release has 2 fixes and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
