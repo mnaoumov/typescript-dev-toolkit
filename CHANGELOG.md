@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 13.0.0
+
+This release has 1 breaking change, 1 new feature and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Breaking changes
+
+- **eslint:** fail `lint` on a deprecated rule that the configuration turns on
+
+### New
+
+- **eslint:** add `no-muted-prompt`, reporting a `readline` prompt that shows nothing
+
+### Fixed
+
+- **docs-site:** read links and ids only inside real tags in the link check
+
 ## 12.0.0
 
 This release has 1 breaking change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
