@@ -13,6 +13,7 @@ import type { ESLint } from 'eslint';
 import { noAsyncCallbackToUnsafeReturn } from './no-async-callback-to-unsafe-return.ts';
 import { noDirectDisposeCall } from './no-direct-dispose-call.ts';
 import { noKeywordIdentifiers } from './no-keyword-identifiers.ts';
+import { noMutedPrompt } from './no-muted-prompt.ts';
 import { noUndefinedReturnType } from './no-undefined-return-type.ts';
 import { noUnresolvedJsdocLink } from './no-unresolved-jsdoc-link.ts';
 import { noUnsafeClassInstanceAssignment } from './no-unsafe-class-instance-assignment.ts';
@@ -40,6 +41,7 @@ export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
   'no-async-callback-to-unsafe-return': noAsyncCallbackToUnsafeReturn,
   'no-direct-dispose-call': noDirectDisposeCall,
   'no-keyword-identifiers': noKeywordIdentifiers,
+  'no-muted-prompt': noMutedPrompt,
   'no-undefined-return-type': noUndefinedReturnType,
   'no-unresolved-jsdoc-link': noUnresolvedJsdocLink,
   'no-unsafe-class-instance-assignment': noUnsafeClassInstanceAssignment,
