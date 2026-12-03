@@ -12,15 +12,39 @@
  * thousands of generated pages reference it — and run through a bounded concurrency pool.
  */
 
-import { getMandatoryNamedGroup } from '@mnaoumov/typescript-lib/reg-exp';
+import {
+  getMandatoryNamedGroup,
+  getOptionalNamedGroup
+} from '@mnaoumov/typescript-lib/reg-exp';
 import {
   assertNever,
   ensureNonNullable
 } from '@mnaoumov/typescript-lib/type-guards';
 import { normalize } from 'node:path/posix';
 
-const LINK_ATTRIBUTE_REGEX = /\b(?:href|src)=(?<quote>['"])(?<value>.*?)\k<quote>/giu;
-const ID_ATTRIBUTE_REGEX = /\bid=(?<quote>['"])(?<value>.*?)\k<quote>/giu;
+// A quoted value may hold a raw `<` or `>` (Expressive Code's `data-code` does), so a tag ends only at a `>` outside quotes.
+const ATTRIBUTES_PATTERN = '[^"\'>]*(?:(?:"[^"]*"|\'[^\']*\')[^"\'>]*)*';
+
+/*
+ * One HTML token that can hold attributes, or a comment. An element whose body is not markup is matched together with that
+ * body, so a tag spelled in a script is not read as one. Everything must be matched in this one pass: a comment or a script
+ * spelled inside an attribute value is neither.
+ */
+const HTML_TOKEN_REGEX = new RegExp(
+  [
+    '<!--.*?-->',
+    String.raw`<(?<rawTextName>script|style|textarea|title)(?=[\s/>])(?<rawTextAttributes>${ATTRIBUTES_PATTERN})>.*?</\k<rawTextName>(?=[\s/>])`,
+    String.raw`<[a-z][^\s/>]*(?<tagAttributes>${ATTRIBUTES_PATTERN})>`
+  ].join('|'),
+  'gisu'
+);
+
+/*
+ * Sticky, so that the scan skips every other attribute, quoted value included, inside one match. Matching each attribute and
+ * comparing its name took several times as long on a site of a million links.
+ */
+const ID_ATTRIBUTE_REGEX = createAttributeRegex('id');
+const LINK_ATTRIBUTE_REGEX = createAttributeRegex('href|src|xlink:href');
 const HTTP_OK_STATUS = 200;
 
 /**
@@ -327,23 +351,23 @@ export function collectExternalTargets(pages: DocumentationPage[], siteBaseUrl: 
 }
 
 /**
- * Extracts the values of every `id` attribute in a chunk of HTML.
+ * Extracts the values of every `id` attribute in a chunk of HTML, ignoring text that only looks like one.
  *
  * @param html - The HTML to scan.
  * @returns The set of element ids.
  */
 export function extractIds(html: string): Set<string> {
-  return new Set([...html.matchAll(ID_ATTRIBUTE_REGEX)].map((match) => getMandatoryNamedGroup(match, 'value')));
+  return new Set(extractAttributeValues(html, ID_ATTRIBUTE_REGEX));
 }
 
 /**
- * Extracts the values of every `href`/`src` attribute in a chunk of HTML.
+ * Extracts the values of every `href`/`src` attribute in a chunk of HTML, ignoring text that only looks like one.
  *
  * @param html - The HTML to scan.
  * @returns The raw link values, in document order (duplicates preserved).
  */
 export function extractLinks(html: string): string[] {
-  return [...html.matchAll(LINK_ATTRIBUTE_REGEX)].map((match) => getMandatoryNamedGroup(match, 'value'));
+  return extractAttributeValues(html, LINK_ATTRIBUTE_REGEX);
 }
 
 /**
@@ -449,8 +473,20 @@ export function resolveWithinRoot(outputRootPath: string, outputRelativePath: st
   return joined === root || joined.startsWith(`${root}/`) ? joined : null;
 }
 
+function createAttributeRegex(namePattern: string): RegExp {
+  return new RegExp(String.raw`(?:"[^"]*"|'[^']*'|[^"'])*?(?<=[\s"'/])(?:${namePattern})\s*=\s*(?<value>"[^"]*"|'[^']*'|[^\s"'>]+)`, 'giuy');
+}
+
 function describeHttpStatus(httpStatus: number | undefined): string {
   return httpStatus === undefined || httpStatus === NETWORK_FAILURE_STATUS ? 'a network failure' : `HTTP ${String(httpStatus)}`;
+}
+
+function extractAttributeValues(html: string, attributeRegex: RegExp): string[] {
+  // One scan over the attributes of the whole page: `matchAll` copies its regex, which is slow once per tag.
+  const attributes = [...html.matchAll(HTML_TOKEN_REGEX)]
+    .map((token) => getOptionalNamedGroup(token, 'rawTextAttributes') ?? getOptionalNamedGroup(token, 'tagAttributes') ?? '')
+    .join(' ');
+  return [...attributes.matchAll(attributeRegex)].map((match) => getMandatoryNamedGroup(match, 'value').replaceAll(/^["']|["']$/gu, ''));
 }
 
 function isTransientStatus(status: number): boolean {

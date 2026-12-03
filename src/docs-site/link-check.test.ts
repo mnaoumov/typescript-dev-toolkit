@@ -68,6 +68,24 @@ describe('link-check parsing helpers', () => {
     expect(extractIds('<h2 id="alpha">A</h2><h3 id=\'bravo\'>B</h3><p>none</p>')).toEqual(new Set(['alpha', 'bravo']));
   });
 
+  it('ignores a code sample whose text holds link and id attributes', () => {
+    const html = '<p id="real"><code>&lt;img src="./a.png" id="fake"&gt; and [](<a href="/b">b</a>) href="./c"</code></p>';
+    expect(extractLinks(html)).toEqual(['/b']);
+    expect(extractIds(html)).toEqual(new Set(['real']));
+  });
+
+  it('ignores attributes spelled in another attribute, a comment or a raw-text body, and reads the tags around them', () => {
+    const html = dedent`
+      <button data-code='<!-- <script> > src="./a.png" id="fake"' data-id="b" data-href="./c" disabled id=copy>x</button>
+      <!-- <a href="./d" id="fake"> -->
+      <SCRIPT src="/e.js">const x = '<a href="./f" id="fake">';</SCRIPT >
+      <title>&lt;a href="./g"</title><a HREF=/h id = "last">h</a>
+      <svg><use xlink:href="#i"/></svg>
+    `;
+    expect(extractLinks(html)).toEqual(['/e.js', '/h', '#i']);
+    expect(extractIds(html)).toEqual(new Set(['copy', 'last']));
+  });
+
   it('derives the served URL from an index page and a leaf page', () => {
     expect(getPageUrl('index.html', SITE_BASE_URL)).toBe('https://mnaoumov.dev/typescript-lib/');
     expect(getPageUrl('api/foo/index.html', SITE_BASE_URL)).toBe('https://mnaoumov.dev/typescript-lib/api/foo/');
