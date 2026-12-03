@@ -88,7 +88,7 @@ describe('defineEslintConfigs', () => {
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-unused-params-members')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-keyword-identifiers')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-direct-dispose-call')).toBe('error');
-    expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-undefined-return-type')).toBe('off');
+    expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-undefined-return-type')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-spread')).toBe('error');
     expect(findRuleEntry(configs, 'unicorn/prefer-spread')).toBe('off');
   });
