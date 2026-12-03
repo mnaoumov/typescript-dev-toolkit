@@ -13,10 +13,15 @@ import type { ResolvePathFromRootSafeParams } from './root.ts';
 
 import {
   classifyEslintExit,
+  DEPRECATED_RULES_MESSAGE,
   describeFailureToLint,
   lint,
   LINT_PROBLEMS_MESSAGE
 } from './linters/eslint.ts';
+import {
+  getSharedConfigFilePath,
+  SharedConfigFile
+} from './shared-config-files.ts';
 
 const {
   mockCp,
@@ -35,6 +40,11 @@ const {
 vi.mock('./root.ts', () => ({
   execFromRoot: mockExecFromRoot,
   resolvePathFromRootSafe: mockResolvePathFromRootSafe
+}));
+
+vi.mock('./shared-config-files.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./shared-config-files.ts')>()),
+  getSharedConfigFilePath: vi.fn()
 }));
 
 vi.mock('./package-manager.ts', () => ({
@@ -100,8 +110,11 @@ const USAGE_ERROR_STDERR = dedent`
  */
 const ACCESS_VIOLATION_EXIT_CODE = 3_221_225_477;
 
+const FORMATTER_PATH = '/package/assets/eslint-formatter.mjs';
+
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(getSharedConfigFilePath).mockReturnValue(FORMATTER_PATH);
   mockExecFromRoot.mockResolvedValue(makeResult({}));
   mockCp.mockResolvedValue(undefined);
   mockResolvePathFromRootSafe.mockImplementation((params: ResolvePathFromRootSafeParams) => `/root/${params.path}`);
@@ -139,8 +152,8 @@ describe('lint', () => {
     mockExistsSync.mockReturnValue(true);
     await lint();
     await lint({ shouldFix: true });
-    expect(mockExecFromRoot.mock.calls[0]?.[0]).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', { batchedArguments: ['.'] }]);
-    expect(mockExecFromRoot.mock.calls[1]?.[0]).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--fix', { batchedArguments: ['.'] }]);
+    expect(mockExecFromRoot.mock.calls[0]?.[0]).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH, { batchedArguments: ['.'] }]);
+    expect(mockExecFromRoot.mock.calls[1]?.[0]).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH, '--fix', { batchedArguments: ['.'] }]);
   });
 
   it('should keep the warning flags out of the batched arguments, so every batch of a split command line gets them', async () => {
@@ -148,7 +161,7 @@ describe('lint', () => {
     await lint({ paths: ['a.ts', 'b.ts'] });
     const [command] = mockExecFromRoot.mock.calls[0] as [unknown[]];
     expect(command.at(-1)).toEqual({ batchedArguments: ['a.ts', 'b.ts'] });
-    expect(command.slice(0, -1)).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored']);
+    expect(command.slice(0, -1)).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH]);
   });
 
   it('should copy the default config it is given when no config file exists', async () => {
@@ -185,6 +198,18 @@ describe('lint', () => {
       stdout: '  1:1  warning  `jsdoc` is a namespace import  import-x/no-named-as-default-member'
     }));
     await expect(lint()).rejects.toThrow(LINT_PROBLEMS_MESSAGE);
+  });
+
+  it('should print with the shared formatter, which shows the deprecated rules', async () => {
+    mockExistsSync.mockReturnValue(true);
+    await lint();
+    expect(getSharedConfigFilePath).toHaveBeenCalledWith(SharedConfigFile.EslintFormatter);
+  });
+
+  it('should throw when the code is clean and the configuration turns on a deprecated rule', async () => {
+    mockExistsSync.mockReturnValue(true);
+    mockExecFromRoot.mockResolvedValue(makeResult({ stdout: 'The ESLint configuration turns on deprecated rules:\n  a/b' }));
+    await expect(lint()).rejects.toThrow(DEPRECATED_RULES_MESSAGE);
   });
 
   it('should throw a failure to lint, not findings, when a rule crashed', async () => {
