@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 12.0.0
+
+This release has 1 breaking change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Breaking changes
+
+- **eslint:** report `undefined` return types by default
+
 ## 11.1.3
 
 This release has 1 fix and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
