@@ -25,6 +25,10 @@ import {
   execFromRoot,
   resolvePathFromRootSafe
 } from '../root.ts';
+import {
+  getSharedConfigFilePath,
+  SharedConfigFile
+} from '../shared-config-files.ts';
 
 /**
  * The flat configuration files ESLint reads.
@@ -72,6 +76,19 @@ export type EslintExitKind = 'clean' | 'did-not-lint' | 'lint-problems';
  * The message thrown for real findings, kept apart from {@link describeFailureToLint}'s.
  */
 export const LINT_PROBLEMS_MESSAGE = 'ESLint reported lint problems. The findings are printed above.';
+
+/**
+ * The message thrown when the code is clean and the configuration turns on a rule its plugin deprecated. It is a
+ * finding about the configuration: the next major of that plugin removes the rule, and some plugins print a notice
+ * on every run until then.
+ */
+export const DEPRECATED_RULES_MESSAGE = 'The ESLint configuration turns on deprecated rules, listed above. '
+  + 'Use their replacements, or turn them off.';
+
+/**
+ * The line the shared formatter prints above the deprecated rules. `assets/eslint-formatter.mjs` holds the same text.
+ */
+const DEPRECATED_RULES_HEADING = 'The ESLint configuration turns on deprecated rules:';
 
 /**
  * ESLint's exit-code contract: `0` is clean, `1` means it finished and reported lint problems, and every
@@ -200,8 +217,9 @@ export function hasEslintConfig(): boolean {
  * Lint the project with ESLint.
  *
  * @param options - The {@link LintOptions}.
- * @throws An `Error` carrying {@link LINT_PROBLEMS_MESSAGE} when the source is red, and
- * {@link describeFailureToLint}'s message when ESLint never finished linting at all.
+ * @throws An `Error` carrying {@link LINT_PROBLEMS_MESSAGE} when the source is red,
+ * {@link DEPRECATED_RULES_MESSAGE} when only the configuration is, and {@link describeFailureToLint}'s message when
+ * ESLint never finished linting at all.
  */
 export async function lint(options?: LintOptions): Promise<void> {
   const { defaultConfigFilePath, paths, shouldFix } = options ?? {};
@@ -216,6 +234,8 @@ export async function lint(options?: LintOptions): Promise<void> {
   const result = await execFromRoot([
     ...resolveToolCommand({ tool: 'eslint' }),
     ...ESLINT_WARNINGS_AS_FINDINGS_ARGUMENTS,
+    '--format',
+    getSharedConfigFilePath(SharedConfigFile.EslintFormatter),
     ...(shouldFix ? ['--fix'] : []),
     { batchedArguments: targets }
   ], {
@@ -226,6 +246,10 @@ export async function lint(options?: LintOptions): Promise<void> {
   const kind = classifyEslintExit(result);
 
   if (kind === 'clean') {
+    if (result.stdout.includes(DEPRECATED_RULES_HEADING)) {
+      throw new Error(DEPRECATED_RULES_MESSAGE);
+    }
+
     return;
   }
 

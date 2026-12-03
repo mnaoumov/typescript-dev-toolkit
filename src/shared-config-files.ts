@@ -1,7 +1,7 @@
 /**
  * @file
  *
- * Locates the shared tool configuration files this package ships under `assets/`.
+ * Locates the shared tool files (configurations and an ESLint formatter) this package ships under `assets/`.
  */
 
 import { existsSync } from 'node:fs';
@@ -12,13 +12,18 @@ import {
 import { fileURLToPath } from 'node:url';
 
 /**
- * A shared configuration file this package ships under `assets/`.
+ * A shared tool file this package ships under `assets/`.
  */
 export enum SharedConfigFile {
   /**
    * The shared Biome configuration. A project's own `biome.json` extends it.
    */
   Biome = 'biome.json',
+
+  /**
+   * The ESLint formatter that also prints the deprecated rules the configuration turns on.
+   */
+  EslintFormatter = 'eslint-formatter.mjs',
 
   /**
    * The shared Prettier configuration.
