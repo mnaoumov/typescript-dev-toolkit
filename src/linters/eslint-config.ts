@@ -840,7 +840,9 @@ function getUnicornConfigs(context: EslintConfigContext): Linter.Config[] {
          * `ESLintCircularFixesWarning`, only because this rule ships no fixer -- both rules are `error`, so no
          * arrangement of members satisfies them both. The alphabetical sort is the one already rolled out
          * across the plugins consuming this config, so it keeps precedence. Re-enabling this rule would mean
-         * giving `perfectionist/sort-classes` a matching `groups` option and reordering every class.
+         * giving `perfectionist/sort-classes` a matching `groups` option and reordering every class. The same
+         * clash hits methods: `sort-classes` puts public methods before private ones and this rule wants the
+         * reverse, so `lint:fix` undid every hand fix. `eslint-class-member-order.integration.test.ts` pins both.
          */
         'unicorn/consistent-class-member-order': 'off',
         /*
