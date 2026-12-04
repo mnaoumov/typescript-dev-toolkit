@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 13.1.0
+
+This release has 1 new feature and 1 documentation change. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **gate:** fail the gate on dependency advisories, install warnings and deprecations
+
+### Documentation
+
+- **readme:** move the issue-filing block into the Support section
+
 ## 13.0.0
 
 This release has 1 breaking change, 1 new feature and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
