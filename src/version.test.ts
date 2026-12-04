@@ -1914,13 +1914,14 @@ describe('updateVersion', () => {
   it('should run the full pipeline', async () => {
     setupFullMocks();
     await updateVersion('patch');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('format:check');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('spellcheck');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('lint:md');
-    expect(mockNpmRun).toHaveBeenCalledWith('build');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('lint');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('find-overexposed');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('test:coverage');
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('check:dependencies', expect.anything());
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('format:check', {});
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('spellcheck', {});
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('lint:md', {});
+    expect(mockNpmRun).toHaveBeenCalledWith('build', {});
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('lint', {});
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('find-overexposed', {});
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('test:coverage', {});
     expect(mockEditPackageJson).toHaveBeenCalled();
   });
 
@@ -2202,7 +2203,7 @@ describe('updateVersion', () => {
   it('should skip the verification checks but still build when shouldRunChecks is false', async () => {
     setupFullMocks();
     await updateVersion('patch', { shouldRunChecks: false });
-    expect(mockNpmRun).toHaveBeenCalledWith('build');
+    expect(mockNpmRun).toHaveBeenCalledWith('build', {});
     expect(mockNpmRun).not.toHaveBeenCalledWith('lint');
     expect(mockNpmRunOptional).not.toHaveBeenCalled();
     expect(mockExecFromRoot).not.toHaveBeenCalledWith('git status --porcelain --untracked-files=all', expect.any(Object));
@@ -2212,9 +2213,9 @@ describe('updateVersion', () => {
   it('should skip the build but still run the verification checks when shouldBuild is false', async () => {
     setupFullMocks();
     await updateVersion('patch', { shouldBuild: false });
-    expect(mockNpmRun).not.toHaveBeenCalledWith('build');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('lint');
-    expect(mockNpmRunOptional).toHaveBeenCalledWith('find-overexposed');
+    expect(mockNpmRun).not.toHaveBeenCalledWith('build', expect.anything());
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('lint', {});
+    expect(mockNpmRunOptional).toHaveBeenCalledWith('find-overexposed', {});
     expect(mockEditPackageJson).toHaveBeenCalled();
   });
 
@@ -2364,7 +2365,7 @@ describe('updateVersion', () => {
       mockRenderWorkingTreeDiff.mockResolvedValue('diff --git a/package.json b/package.json');
       const prepareRelease = vi.fn().mockResolvedValue(undefined);
       await updateVersion('patch', { prepareGitHubRelease: prepareRelease, shouldDryRun: true });
-      expect(mockNpmRun).toHaveBeenCalledWith('build');
+      expect(mockNpmRun).toHaveBeenCalledWith('build', {});
       expect(mockEditPackageJson).toHaveBeenCalled();
       expect(mockRenderWorkingTreeDiff).toHaveBeenCalledWith(before);
       expect(mockRestoreWorkingTreeChanges).toHaveBeenCalledWith(before);

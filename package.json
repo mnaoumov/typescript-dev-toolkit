@@ -261,6 +261,7 @@
     "build:validate-declarations": "jiti scripts/build-validate-declarations.ts",
     "build:validate-built-syntax": "jiti scripts/build-validate-built-syntax.ts",
     "build:validate-dependencies": "jiti scripts/build-validate-dependencies.ts",
+    "check:dependencies": "jiti scripts/check-dependencies.ts",
     "check:reproducible": "jiti scripts/check-reproducible-build.ts",
     "commit": "jiti scripts/commit.ts",
     "docs:build": "jiti scripts/docs-build.ts",
@@ -454,5 +455,11 @@
   },
   "publishConfig": {
     "access": "public"
+  },
+  "allowScripts": {
+    "dprint": false,
+    "esbuild": false,
+    "unrs-resolver": false,
+    "@parcel/watcher": false
   }
 }

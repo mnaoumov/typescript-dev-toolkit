@@ -25,9 +25,17 @@
  * turns off the gate's whole test step rather than demoting it to `test`.
  */
 
+import process from 'node:process';
 import { parseArgs } from 'node:util';
 
+import type { NpmRunOptions } from './npm-run.ts';
+
+import { DEPENDENCY_CHECK_SCRIPT_NAME } from './check-dependencies.ts';
 import { isEnvVariableOff } from './env-toggle.ts';
+import {
+  appendNodeOption,
+  buildChildEnv
+} from './exec.ts';
 import {
   npmRun,
   npmRunOptional,
@@ -40,6 +48,12 @@ import { assertPackageLockIntegrity } from './package-lock-integrity.ts';
  * script name for it, but the name follows the same pattern.
  */
 const PACKAGE_LOCK_INTEGRITY_ENV_VARIABLE = 'PACKAGE_LOCK_INTEGRITY';
+
+/**
+ * The `node` option that turns every deprecation warning into a thrown error, so a step that triggers one fails with the
+ * stack that names its caller.
+ */
+const THROW_DEPRECATION_NODE_OPTION = '--throw-deprecation';
 
 /**
  * Options for {@link gate}.
@@ -82,7 +96,9 @@ export interface GateOptions {
  * Runs the verification sequence that `npm run version` runs as its preflight.
  *
  * The order is deliberate. The lockfile check ({@link assertPackageLockIntegrity}) comes first, because it
- * is an in-process JSON read that takes well under a second. Then come the checks that finish in seconds (`format:check`, `spellcheck`, `lint:md`) run
+ * is an in-process JSON read that takes well under a second. The dependency check comes next, when the project
+ * defines the `check:dependencies` script, and defining it also runs every later step under `--throw-deprecation`
+ * (see {@link getThrowDeprecationEnv}), so a Node deprecation warning fails the step that caused it. Then come the checks that finish in seconds (`format:check`, `spellcheck`, `lint:md`) run
  * first, so a typo fails the gate immediately instead of after the coverage run. Each step is dispatched
  * through the package manager, so a project overriding one of these scripts gets its own version, and each
  * step carries its own environment off switch.
@@ -105,34 +121,52 @@ export async function gate(options: GateOptions = {}): Promise<void> {
     shouldRunIntegrationTests = false
   } = options;
 
+  let runOptions: NpmRunOptions = {};
+
   if (shouldRunChecks) {
     if (!isEnvVariableOff(PACKAGE_LOCK_INTEGRITY_ENV_VARIABLE)) {
       await assertPackageLockIntegrity();
     }
 
-    await npmRunOptional('format:check');
-    await npmRunOptional('spellcheck');
-    await npmRunOptional('lint:md');
+    const throwDeprecationOptions = { env: getThrowDeprecationEnv() };
+    if (await npmRunOptional(DEPENDENCY_CHECK_SCRIPT_NAME, throwDeprecationOptions) === NpmRunOptionalResult.Success) {
+      runOptions = throwDeprecationOptions;
+    }
+
+    await npmRunOptional('format:check', runOptions);
+    await npmRunOptional('spellcheck', runOptions);
+    await npmRunOptional('lint:md', runOptions);
   }
 
   if (shouldBuild) {
-    await npmRun('build');
+    await npmRun('build', runOptions);
   }
 
   if (!shouldRunChecks) {
     return;
   }
 
-  await npmRunOptional('lint');
-  await npmRunOptional('find-overexposed');
+  await npmRunOptional('lint', runOptions);
+  await npmRunOptional('find-overexposed', runOptions);
 
-  if (await npmRunOptional('test:coverage') === NpmRunOptionalResult.Skipped) {
-    await npmRunOptional('test');
+  if (await npmRunOptional('test:coverage', runOptions) === NpmRunOptionalResult.Skipped) {
+    await npmRunOptional('test', runOptions);
   }
 
   if (shouldRunIntegrationTests) {
-    await npmRunOptional('test:integration');
+    await npmRunOptional('test:integration', runOptions);
   }
+}
+
+/**
+ * Builds the environment that makes every `node` process of a step throw on a deprecation warning: the inherited
+ * `NODE_OPTIONS`, plus what `exec` adds to it, plus {@link THROW_DEPRECATION_NODE_OPTION}.
+ *
+ * @returns The environment variables to pass to the step.
+ */
+export function getThrowDeprecationEnv(): NodeJS.ProcessEnv {
+  const childEnv = buildChildEnv(process.env, process.allowedNodeEnvironmentFlags);
+  return { NODE_OPTIONS: appendNodeOption(childEnv['NODE_OPTIONS'], THROW_DEPRECATION_NODE_OPTION) };
 }
 
 /**
