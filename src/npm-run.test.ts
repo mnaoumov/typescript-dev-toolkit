@@ -44,7 +44,7 @@ describe('npmRun', () => {
   it('should run npm script when command exists in package.json', async () => {
     mockReadPackageJson.mockResolvedValue({ scripts: { build: 'tsc' } });
     await npmRun('build');
-    expect(mockExecFromRoot).toHaveBeenCalledWith(['npm', 'run', 'build']);
+    expect(mockExecFromRoot).toHaveBeenCalledWith(['npm', 'run', 'build'], {});
   });
 
   it('should throw when command does not exist in package.json', async () => {
@@ -64,7 +64,17 @@ describe('npmRunOptional', () => {
   it('should run npm script and report success when command exists in package.json', async () => {
     mockReadPackageJson.mockResolvedValue({ scripts: { test: 'vitest' } });
     expect(await npmRunOptional('test')).toBe(NpmRunOptionalResult.Success);
-    expect(mockExecFromRoot).toHaveBeenCalledWith(['npm', 'run', 'test']);
+    expect(mockExecFromRoot).toHaveBeenCalledWith(['npm', 'run', 'test'], {});
+  });
+
+  it('should pass the extra environment to the script', async () => {
+    mockReadPackageJson.mockResolvedValue({ scripts: { test: 'vitest' } });
+    await npmRunOptional('test', { env: { NODE_OPTIONS: '--throw-deprecation' } });
+    await npmRun('test', { env: { NODE_OPTIONS: '--throw-deprecation' } });
+    expect(mockExecFromRoot.mock.calls).toEqual([
+      [['npm', 'run', 'test'], { env: { NODE_OPTIONS: '--throw-deprecation' } }],
+      [['npm', 'run', 'test'], { env: { NODE_OPTIONS: '--throw-deprecation' } }]
+    ]);
   });
 
   it('should report skipped when command does not exist in package.json', async () => {

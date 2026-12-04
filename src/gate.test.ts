@@ -7,8 +7,11 @@ import {
   vi
 } from 'vitest';
 
+import type { NpmRunOptions } from './npm-run.ts';
+
 import {
   gate,
+  getThrowDeprecationEnv,
   parseGateArguments
 } from './gate.ts';
 import { NpmRunOptionalResult } from './npm-run.ts';
@@ -19,8 +22,8 @@ const {
   mockNpmRunOptional
 } = vi.hoisted(() => ({
   mockAssertPackageLockIntegrity: vi.fn<() => Promise<void>>(),
-  mockNpmRun: vi.fn<(script: string) => Promise<void>>(),
-  mockNpmRunOptional: vi.fn<(script: string) => Promise<NpmRunOptionalResult>>()
+  mockNpmRun: vi.fn<(script: string, options?: NpmRunOptions) => Promise<void>>(),
+  mockNpmRunOptional: vi.fn<(script: string, options?: NpmRunOptions) => Promise<NpmRunOptionalResult>>()
 }));
 
 vi.mock('./npm-run.ts', async (importOriginal) => {
@@ -76,6 +79,7 @@ describe('gate', () => {
   it('should run the whole preflight sequence in order by default', async () => {
     await gate();
     expect(ranScripts).toEqual([
+      'check:dependencies',
       'format:check',
       'spellcheck',
       'lint:md',
@@ -90,6 +94,7 @@ describe('gate', () => {
     await gate();
     expect(mockNpmRun.mock.calls.map((call) => call[0])).toEqual(['build']);
     expect(mockNpmRunOptional.mock.calls.map((call) => call[0])).toEqual([
+      'check:dependencies',
       'format:check',
       'spellcheck',
       'lint:md',
@@ -105,6 +110,7 @@ describe('gate', () => {
     skipScripts('format:check', 'spellcheck', 'lint:md', 'lint');
     await gate();
     expect(ranScripts).toEqual([
+      'check:dependencies',
       'format:check',
       'spellcheck',
       'lint:md',
@@ -123,6 +129,7 @@ describe('gate', () => {
   it('should run the checks but not the build when shouldBuild is false', async () => {
     await gate({ shouldBuild: false });
     expect(ranScripts).toEqual([
+      'check:dependencies',
       'format:check',
       'spellcheck',
       'lint:md',
@@ -143,6 +150,7 @@ describe('gate', () => {
   it('should run the integration suite after the unit tests when asked', async () => {
     await gate({ shouldRunIntegrationTests: true });
     expect(ranScripts).toEqual([
+      'check:dependencies',
       'format:check',
       'spellcheck',
       'lint:md',
@@ -158,6 +166,7 @@ describe('gate', () => {
     skipScripts('test:coverage');
     await gate();
     expect(ranScripts).toEqual([
+      'check:dependencies',
       'format:check',
       'spellcheck',
       'lint:md',
@@ -193,7 +202,7 @@ describe('gate', () => {
       return script === 'spellcheck' ? Promise.reject(new Error('Unknown word')) : Promise.resolve(NpmRunOptionalResult.Success);
     });
     await expect(gate()).rejects.toThrow('Unknown word');
-    expect(ranScripts).toEqual(['format:check', 'spellcheck']);
+    expect(ranScripts).toEqual(['check:dependencies', 'format:check', 'spellcheck']);
   });
 });
 
@@ -215,13 +224,66 @@ describe('gate lockfile check', () => {
     vi.stubEnv('PACKAGE_LOCK_INTEGRITY', '0');
     await gate();
     expect(mockAssertPackageLockIntegrity).not.toHaveBeenCalled();
-    expect(ranScripts[0]).toBe('format:check');
+    expect(ranScripts[0]).toBe('check:dependencies');
   });
 
   it('should run no script when the lockfile check fails', async () => {
     mockAssertPackageLockIntegrity.mockRejectedValue(new Error('no integrity'));
     await expect(gate()).rejects.toThrow('no integrity');
     expect(ranScripts).toEqual([]);
+  });
+});
+
+describe('gate dependency check', () => {
+  it('should run check:dependencies first, under --throw-deprecation', async () => {
+    await gate();
+    const [firstCall] = mockNpmRunOptional.mock.calls;
+    expect(firstCall?.[0]).toBe('check:dependencies');
+    expect(firstCall?.[1]?.env?.['NODE_OPTIONS']).toContain('--throw-deprecation');
+  });
+
+  it('should run every later step under --throw-deprecation when the project defines check:dependencies', async () => {
+    await gate({ shouldRunIntegrationTests: true });
+    const options = [...mockNpmRunOptional.mock.calls, ...mockNpmRun.mock.calls].map((call) => call[1]?.env?.['NODE_OPTIONS'] ?? '');
+    expect(options).toHaveLength(9);
+    expect(options.every((nodeOptions) => nodeOptions.includes('--throw-deprecation'))).toBe(true);
+  });
+
+  it('should run the later steps with no extra environment when the project does not define check:dependencies', async () => {
+    skipScripts('check:dependencies');
+    await gate();
+    const laterCalls = [...mockNpmRunOptional.mock.calls.slice(1), ...mockNpmRun.mock.calls];
+    expect(laterCalls.map((call) => call[1])).toEqual(laterCalls.map(() => ({})));
+  });
+
+  it('should not run check:dependencies when the checks are off', async () => {
+    await gate({ shouldRunChecks: false });
+    expect(ranScripts).toEqual(['build']);
+    expect(mockNpmRun.mock.calls[0]?.[1]).toEqual({});
+  });
+
+  it('should run no other script when check:dependencies fails', async () => {
+    mockNpmRunOptional.mockImplementation((script: string) => {
+      ranScripts.push(script);
+      return Promise.reject(new Error(`${script} failed`));
+    });
+    await expect(gate()).rejects.toThrow('check:dependencies failed');
+    expect(ranScripts).toEqual(['check:dependencies']);
+  });
+});
+
+describe('getThrowDeprecationEnv', () => {
+  it('should keep the inherited NODE_OPTIONS and add --throw-deprecation once', () => {
+    vi.stubEnv('NODE_OPTIONS', '--max-old-space-size=4096');
+    const nodeOptions = getThrowDeprecationEnv()['NODE_OPTIONS'] ?? '';
+    expect(nodeOptions.split(' ')).toContain('--max-old-space-size=4096');
+    expect(nodeOptions.split(' ').filter((option) => option === '--throw-deprecation')).toHaveLength(1);
+  });
+
+  it('should not add --throw-deprecation twice when it is inherited', () => {
+    vi.stubEnv('NODE_OPTIONS', '--throw-deprecation');
+    const nodeOptions = getThrowDeprecationEnv()['NODE_OPTIONS'] ?? '';
+    expect(nodeOptions.split(' ').filter((option) => option === '--throw-deprecation')).toHaveLength(1);
   });
 });
 

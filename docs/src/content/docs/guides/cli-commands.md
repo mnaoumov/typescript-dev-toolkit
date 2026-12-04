@@ -283,9 +283,42 @@ import { gate } from '@mnaoumov/typescript-dev-toolkit/gate';
 
 Runs the checks a release runs as its preflight, as a command of its own, so a branch finds out in seconds what would otherwise fail the release minutes in. The steps run fastest-first:
 
-`format:check` → `spellcheck` → `lint:md` → `build` → `lint` → `find-overexposed` → `test:coverage`
+`check:dependencies` → `format:check` → `spellcheck` → `lint:md` → `build` → `lint` → `find-overexposed` → `test:coverage`
 
 A step the project defines no script for is skipped. `--no-build` skips the build when its output is current, and `--integration` runs `test:integration` last.
+
+When the project defines `check:dependencies`, every step runs with `--throw-deprecation` added to `NODE_OPTIONS`, so a Node deprecation warning fails the step that caused it, with a stack that names the caller.
+
+### Dependency check
+
+```typescript
+import { assertCleanDependencies } from '@mnaoumov/typescript-dev-toolkit/check-dependencies';
+```
+
+Fails on an `npm audit` advisory and on an `npm warn` line from an install, in every npm package of the repository: each folder holding a `package-lock.json` that git does not ignore, nested ones included. It runs `npm audit --json` and `npm ci --dry-run` in each folder, so it installs nothing. Every advisory fails, whatever its severity, and so does every warning, such as an install script that npm blocked or a peer dependency that an override forces.
+
+```typescript
+// scripts/check-dependencies.ts
+import { assertCleanDependencies } from '@mnaoumov/typescript-dev-toolkit/check-dependencies';
+import { wrapCliTask } from '@mnaoumov/typescript-dev-toolkit/cli-utils';
+
+await wrapCliTask(() => assertCleanDependencies());
+```
+
+Add it as the `check:dependencies` script. The gate, and so the release preflight and CI, run it first, and run every later step under `--throw-deprecation`. A project opts in by adding the script once its current findings are cleared, so no project turns red the day it updates the toolkit.
+
+Decide each blocked install script with `npm install-scripts approve <package>` or `npm install-scripts deny <package>`, which writes `allowScripts` in `package.json`.
+
+A finding that nothing on your side can fix yet, such as an advisory with no patched release, goes into `dependency-check-exceptions.json` at the repository root. Each entry names one advisory id or a piece of one warning's text, why it is let through, and the last day it applies:
+
+```json
+[
+  { "advisory": "GHSA-xxxx-xxxx-xxxx", "reason": "No patched release of the package yet.", "expires": "2027-01-31" },
+  { "warning": "peer eslint@\"^9\" from @microsoft/eslint-plugin-sdl", "reason": "The plugin does not support ESLint 10 yet.", "expires": "2027-01-31" }
+]
+```
+
+An exception never silences a finding for good. Once it expires, its finding fails again. A live exception that covers no finding fails too, so it is removed once the fix ships. An `npm audit` that cannot reach its endpoint is reported as "could not check": it is neither a finding nor a pass, and the check fails until the endpoint answers.
 
 ### Pack smoke
 
