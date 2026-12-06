@@ -11,6 +11,7 @@
 import type { ESLint } from 'eslint';
 
 import { noAsyncCallbackToUnsafeReturn } from './no-async-callback-to-unsafe-return.ts';
+import { noChildProcessShell } from './no-child-process-shell.ts';
 import { noDirectDisposeCall } from './no-direct-dispose-call.ts';
 import { noKeywordIdentifiers } from './no-keyword-identifiers.ts';
 import { noMutedPrompt } from './no-muted-prompt.ts';
@@ -39,6 +40,7 @@ export const IN_HOUSE_ESLINT_PLUGIN_NAME = 'typescript-dev-toolkit';
  */
 export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
   'no-async-callback-to-unsafe-return': noAsyncCallbackToUnsafeReturn,
+  'no-child-process-shell': noChildProcessShell,
   'no-direct-dispose-call': noDirectDisposeCall,
   'no-keyword-identifiers': noKeywordIdentifiers,
   'no-muted-prompt': noMutedPrompt,

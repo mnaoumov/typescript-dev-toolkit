@@ -950,6 +950,7 @@ function spawnViaShell(params: SpawnViaShellParams): ChildProcess {
   return spawn(shellCommand, [], {
     cwd,
     env,
+    // eslint-disable-next-line typescript-dev-toolkit/no-child-process-shell -- This is the shared exec: the one place a command line is quoted for its shell.
     shell: true,
     stdio
   });
