@@ -521,6 +521,7 @@ function getInHousePluginConfigs(context: EslintConfigContext): Linter.Config[] 
       },
       rules: {
         'typescript-dev-toolkit/no-async-callback-to-unsafe-return': 'error',
+        'typescript-dev-toolkit/no-child-process-shell': 'error',
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-muted-prompt': 'error',

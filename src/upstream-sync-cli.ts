@@ -59,6 +59,9 @@ export function createNodeSyncDependencies(): SyncDependencies {
     },
     shell(command, env): CommandResult {
       process.stdout.write(`> ${command}\n`);
+      // A handler or verify command is a shell line from `upstreams.json` (`npm run a && npm test`). The shared exec
+      // `^`-escapes the special characters of `cmd.exe`, which would turn its `&&` and `|` into literal text on Windows.
+      // eslint-disable-next-line typescript-dev-toolkit/no-child-process-shell -- The command is a shell line by contract.
       const result = toResult(spawnSync(command, { encoding: 'utf-8', env: { ...process.env, ...env }, shell: true }));
       process.stdout.write(result.output);
       return result;
