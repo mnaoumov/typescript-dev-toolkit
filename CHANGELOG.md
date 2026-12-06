@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 13.2.0
+
+This release has 2 new features. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **eslint:** add no-child-process-shell, reporting a child_process call with a shell option
+- **exec:** add shouldCaptureStderr to tee stderr in the interactive mode
+
 ## 13.1.0
 
 This release has 1 new feature and 1 documentation change. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
