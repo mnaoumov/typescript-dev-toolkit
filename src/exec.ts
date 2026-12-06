@@ -4,7 +4,10 @@
  * Contains utility functions for executing commands.
  */
 
-import type { ChildProcess } from 'node:child_process';
+import type {
+  ChildProcess,
+  StdioOptions
+} from 'node:child_process';
 
 import { getLibDebugger } from '@mnaoumov/typescript-lib/debug';
 import { normalizeOptionalProperties } from '@mnaoumov/typescript-lib/object-utils';
@@ -67,6 +70,9 @@ export interface ExecOptions {
    * of capturing it. Use for long-running or interactive commands such as dev servers and watch mode.
    * Because the output is not captured, the resolved stdout is an empty string.
    *
+   * Combine with {@link ExecOptions.shouldCaptureStderr} to keep stdin and stdout on the terminal while
+   * still capturing stderr.
+   *
    * @default `false`
    */
   readonly isInteractive?: boolean;
@@ -77,6 +83,18 @@ export interface ExecOptions {
    * @default `false`
    */
   readonly isQuiet?: boolean;
+
+  /**
+   * With {@link ExecOptions.isInteractive}, pipes the child's stderr instead of inheriting it, while stdin and
+   * stdout stay on the terminal: stderr is still printed (unless {@link ExecOptions.isQuiet}), and is also
+   * captured into the result and the failure message. For a command that may prompt (an npm one-time
+   * password) and whose error output the caller must read.
+   *
+   * Without `isInteractive` it changes nothing, because stderr is captured then anyway.
+   *
+   * @default `false`
+   */
+  readonly shouldCaptureStderr?: boolean;
 
   /**
    * If `true`, throws an error if the command fails.
@@ -293,6 +311,7 @@ function execString(params: ExecStringParams): Promise<ExecResult | string> {
     env,
     isInteractive = false,
     isQuiet: quiet = false,
+    shouldCaptureStderr = false,
     shouldIgnoreExitCode: ignoreExitCode = false,
     shouldIncludeDetails = false,
     stdin = ''
@@ -306,22 +325,21 @@ function execString(params: ExecStringParams): Promise<ExecResult | string> {
       cwd,
       env,
       isInteractive,
-      rawArguments
+      rawArguments,
+      shouldCaptureStderr
     }));
 
     let stdout = '';
     let stderr = '';
 
-    // In interactive mode the child's stdio is inherited by the terminal, so there are no streams to read and nothing is captured.
+    // In interactive mode the child's stdin and stdout are inherited by the terminal, so there are no streams to read and nothing is captured.
     if (!isInteractive) {
       const {
-        stderr: childStderr,
         stdin: childStdin,
         stdout: childStdout
       } = child;
       assertNonNullable(childStdin, 'Child process stdin is not available');
       assertNonNullable(childStdout, 'Child process stdout is not available');
-      assertNonNullable(childStderr, 'Child process stderr is not available');
 
       // A child that exits before reading its stdin (a shell running `echo`) closes the pipe, and the pending write then fails:
       // with `EPIPE` on POSIX, with `EOF` (errno -4095) on Windows. Without a listener that `'error'` event is unhandled and kills
@@ -347,6 +365,12 @@ function execString(params: ExecStringParams): Promise<ExecResult | string> {
           suffix: '\n'
         });
       });
+    }
+
+    // Stderr is piped unless the whole stdio is inherited: the interactive mode with `shouldCaptureStderr` tees it too.
+    if (!isInteractive || shouldCaptureStderr) {
+      const { stderr: childStderr } = child;
+      assertNonNullable(childStderr, 'Child process stderr is not available');
 
       childStderr.on('data', (data: Buffer) => {
         if (!quiet) {
@@ -565,6 +589,11 @@ interface SpawnViaShellParams {
    * The original argument array (if available).
    */
   readonly rawArguments?: string[];
+
+  /**
+   * With `isInteractive`, pipes stderr while stdin and stdout stay attached to the terminal.
+   */
+  readonly shouldCaptureStderr?: boolean;
 }
 
 /**
@@ -771,6 +800,21 @@ function getMaxCommandLength(): number {
 }
 
 /**
+ * Returns the `stdio` option for a spawned child.
+ *
+ * @param isInteractive - Whether the child's stdio is attached to the terminal.
+ * @param shouldCaptureStderr - Whether stderr is piped even in the interactive mode.
+ * @returns `'pipe'` for a captured child, `'inherit'` for an interactive one, and an inherited stdin and stdout
+ *          with a piped stderr for an interactive one that captures stderr.
+ */
+function getStdio(isInteractive: boolean, shouldCaptureStderr: boolean): StdioOptions {
+  if (!isInteractive) {
+    return 'pipe';
+  }
+  return shouldCaptureStderr ? ['inherit', 'inherit', 'pipe'] : 'inherit';
+}
+
+/**
  * Handles a command array that may contain an {@link ExecArgument}.
  * Returns a Promise if batching is needed, or `null` if the command
  * has no ExecArg and should be processed normally.
@@ -883,12 +927,12 @@ function pushIfNotEmpty(accumulator: string[], output: string): void {
  * @returns The spawned child process.
  */
 function spawnViaShell(params: SpawnViaShellParams): ChildProcess {
-  const { command, cwd, env: extraEnv, isInteractive = false, rawArguments } = params;
+  const { command, cwd, env: extraEnv, isInteractive = false, rawArguments, shouldCaptureStderr = false } = params;
   const env: NodeJS.ProcessEnv = {
     ...getChildEnv(),
     ...extraEnv
   };
-  const stdio: 'inherit' | 'pipe' = isInteractive ? 'inherit' : 'pipe';
+  const stdio = getStdio(isInteractive, shouldCaptureStderr);
   if (process.platform === 'win32' && command.includes('\n')) {
     if (!rawArguments) {
       throw new Error('Commands containing newlines cannot be executed through cmd.exe on Windows. Pass an argument array instead of a string.');

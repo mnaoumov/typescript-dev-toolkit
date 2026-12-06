@@ -31,7 +31,7 @@ interface MockChild extends EventEmitter {
 
 interface SpawnCallOptions {
   readonly env?: NodeJS.ProcessEnv;
-  readonly stdio?: string;
+  readonly stdio?: unknown;
 }
 
 /**
@@ -1006,6 +1006,61 @@ describe('exec', () => {
     assertNonNullable(firstCall);
     const spawnOptions = firstCall[2] as SpawnCallOptions;
     expect(spawnOptions.stdio).toBe('inherit');
+  });
+
+  it('should keep stdin and stdout on the terminal but tee stderr when isInteractive and shouldCaptureStderr are true', async () => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+
+    const promise = exec(['npm', 'publish'], { isInteractive: true, shouldCaptureStderr: true, shouldIncludeDetails: true });
+
+    // A real child closes after its streams end, and the trailing newline is trimmed on `'end'`.
+    child.stderr.on('end', () => child.emit('close', 0, null));
+    child.stderr.end('npm error code E409\n');
+
+    await expect(promise).resolves.toEqual({
+      exitCode: 0,
+      exitSignal: null,
+      stderr: 'npm error code E409',
+      stdout: ''
+    });
+    expect(mockStderrWrite).toHaveBeenCalledWith(Buffer.from('npm error code E409\n'));
+    expect(mockStdoutWrite).not.toHaveBeenCalled();
+    expect(child.stdin.writableEnded).toBe(false);
+    const firstCall = mockSpawn.mock.calls[0];
+    assertNonNullable(firstCall);
+    const spawnOptions = firstCall[2] as SpawnCallOptions;
+    expect(spawnOptions.stdio).toEqual(['inherit', 'inherit', 'pipe']);
+  });
+
+  it('should capture without printing stderr when shouldCaptureStderr is combined with isQuiet', async () => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+
+    const promise = exec(['npm', 'publish'], { isInteractive: true, isQuiet: true, shouldCaptureStderr: true });
+
+    child.stderr.on('end', () => child.emit('close', 1, null));
+    child.stderr.end('npm error code E403\n');
+
+    await expect(promise).rejects.toThrow('stderr:\nnpm error code E403');
+    expect(mockStderrWrite).not.toHaveBeenCalled();
+  });
+
+  it('should pipe all stdio when shouldCaptureStderr is set without isInteractive', async () => {
+    const child = createMockChild();
+    mockSpawn.mockReturnValue(child);
+
+    const promise = exec(['echo', 'hi'], { isQuiet: true, shouldCaptureStderr: true });
+
+    child.stdout.end('hi');
+    child.stderr.end('');
+    child.emit('close', 0, null);
+
+    await expect(promise).resolves.toBe('hi');
+    const firstCall = mockSpawn.mock.calls[0];
+    assertNonNullable(firstCall);
+    const spawnOptions = firstCall[2] as SpawnCallOptions;
+    expect(spawnOptions.stdio).toBe('pipe');
   });
 });
 
