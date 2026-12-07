@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 14.1.0
+
+This release has 1 new feature.
+
+### New
+
+- **eslint:** add no-top-level-global, reporting a global outside the project namespace
+
 ## 14.0.0
 
 This release has 1 breaking change and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
