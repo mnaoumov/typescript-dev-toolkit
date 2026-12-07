@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 13.3.0
+
+This release has 1 new feature. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **check-dependencies:** check a repository with no root package.json from its git top
+
 ## 13.2.0
 
 This release has 2 new features. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
