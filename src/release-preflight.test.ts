@@ -15,6 +15,7 @@ import {
   assertBranchNotBehindOrigin,
   assertReleasePreflight,
   getReleasePreflightProblems,
+  getReleaseScriptProblem,
   parseGitHubRemoteSlug
 } from './release-preflight.ts';
 
@@ -432,7 +433,9 @@ describe('getReleasePreflightProblems toolkit check', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(noop);
     await expect(getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false, shouldCheckToolkits: false })).resolves.toEqual([]);
     expect(commands).toEqual(['git rev-parse --verify --quiet refs/tags/1.0.1']);
-    expect(mockReadPackageJson).not.toHaveBeenCalled();
+    // Read once, for the release-script check only; no installed toolkit is read.
+    expect(mockReadPackageJson).toHaveBeenCalledTimes(1);
+    expect(mockReadJson).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalledWith(
       '--no-toolkit-check: the installed @mnaoumov toolkits were not compared with the npm registry, so this release may ship on an outdated toolkit.'
     );
@@ -446,6 +449,38 @@ describe('getReleasePreflightProblems toolkit check', () => {
       'The tag 1.0.1 already exists locally.',
       `Could not check whether ${OBSIDIAN_TOOLKIT} is current`,
       `Could not check whether ${TOOLKIT} is current`
+    ]);
+  });
+});
+
+describe('getReleaseScriptProblem', () => {
+  // A consumer still on the old entry fails, and one renamed to `release` passes.
+  const OLD_ENTRY: PackageJson = { name: 'consumer', scripts: { build: 'jiti scripts/build.ts', version: 'jiti scripts/version.ts' } };
+  const RENAMED_ENTRY: PackageJson = { name: 'consumer', scripts: { build: 'jiti scripts/build.ts', release: 'jiti scripts/version.ts' } };
+
+  it('should refuse a version script, naming release as its replacement', () => {
+    expect(getReleaseScriptProblem(OLD_ENTRY)).toEqual({
+      fix: 'rename the `version` script in `package.json` to `release` (`"release": "jiti scripts/version.ts"`), and release with `npm run release`.',
+      problem: '`package.json` still has a `version` script: npm runs it as a lifecycle hook of `npm version`, and the release entry is `release`.'
+    });
+  });
+
+  it('should pass a release script, and a package.json with no scripts', () => {
+    expect(getReleaseScriptProblem(RENAMED_ENTRY)).toBeNull();
+    expect(getReleaseScriptProblem({ name: 'consumer' })).toBeNull();
+  });
+
+  it('should ask only to remove the version script when release exists beside it', () => {
+    expect(getReleaseScriptProblem({ scripts: { release: 'jiti scripts/version.ts', version: 'jiti scripts/version.ts' } })?.fix)
+      .toBe('remove the `version` script from `package.json`; `release` is already the release entry.');
+  });
+
+  it('should be reported by the preflight after the git problems, even when nothing will be pushed', async () => {
+    playRepo({ localTag: START_SHA, packageJson: OLD_ENTRY });
+    const problems = await getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false });
+    expect(problems.map((problem) => problem.problem.split(':', 1)[0])).toEqual([
+      'The tag 1.0.1 already exists locally.',
+      '`package.json` still has a `version` script'
     ]);
   });
 });

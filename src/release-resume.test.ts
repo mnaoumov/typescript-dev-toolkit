@@ -79,7 +79,7 @@ describe('ReleaseProgress', () => {
       - The GitHub release 1.2.3 is not published.
       - The issues the release carries are not closed yet.
       The local release commit and the tag 1.2.3 are kept. Every step checks origin first and skips what is already there, so to continue run:
-        npm run version '--' 1.2.3 --resume
+        npm run release '--' 1.2.3 --resume
     `);
   });
 
@@ -126,7 +126,7 @@ describe('ReleaseProgress', () => {
 
 describe('getResumeCommand', () => {
   it('should quote the npm separator for PowerShell', () => {
-    expect(getResumeCommand('2.0.0-beta.1')).toBe('npm run version \'--\' 2.0.0-beta.1 --resume');
+    expect(getResumeCommand('2.0.0-beta.1')).toBe('npm run release \'--\' 2.0.0-beta.1 --resume');
   });
 });
 
