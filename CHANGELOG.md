@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 14.0.0
+
+This release has 1 breaking change and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Breaking changes
+
+- **release-preflight:** refuse a version script, the release entry is release
+
+### Fixed
+
+- **markdownlint:** skip explicit paths inside node_modules folders
+
 ## 13.3.0
 
 This release has 1 new feature. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
