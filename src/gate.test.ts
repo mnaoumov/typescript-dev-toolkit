@@ -105,7 +105,7 @@ describe('gate', () => {
   });
 
   // A project that chose no formatter, spell checker, markdown linter or linter has none of those scripts, and
-  // `npm run version` used to die on the first one it lacked. Skipping one must not end the gate early either.
+  // `npm run release` used to die on the first one it lacked. Skipping one must not end the gate early either.
   it('should carry on past every check the project does not define', async () => {
     skipScripts('format:check', 'spellcheck', 'lint:md', 'lint');
     await gate();

@@ -13,6 +13,8 @@
  * - That branch is neither behind `origin` (the push would be refused) nor ahead of it (the release would tag commits
  *   no CI run has seen).
  * - The version's tag exists neither locally nor on `origin`.
+ * - `package.json` has no `version` script. The release entry is `release`: npm runs a `version` script as a lifecycle
+ *   hook of `npm version`, so a stray `npm version patch` started a release, and the name read as a bump only.
  * - Every `@mnaoumov/*-toolkit` package the project declares is installed at the latest published version, so the
  *   release is not built, linted and gated with tooling the registry has already replaced. A registry that cannot be
  *   reached is reported as such, never taken as a pass; `shouldCheckToolkits: false` (`--no-toolkit-check`) skips it.
@@ -185,6 +187,11 @@ export async function assertReleasePreflight(params: AssertReleasePreflightParam
 export async function getReleasePreflightProblems(params: GetReleasePreflightProblemsParams): Promise<ReleasePreflightProblem[]> {
   const { shouldCheckToolkits = true } = params;
   const problems = await getGitPreflightProblems(params);
+  const releaseScriptProblem = getReleaseScriptProblem(await readPackageJson());
+  if (releaseScriptProblem) {
+    problems.push(releaseScriptProblem);
+  }
+
   if (shouldCheckToolkits) {
     await addToolkitProblems(problems);
   } else {
@@ -192,6 +199,30 @@ export async function getReleasePreflightProblems(params: GetReleasePreflightPro
   }
 
   return problems;
+}
+
+/**
+ * Refuses a `package.json` that still names its release entry `version`.
+ *
+ * npm runs a `version` script as a lifecycle hook of `npm version`, so a stray `npm version patch` started a release,
+ * and `npm run version` read as "bump the version only". The entry is `release` (`npm run release`).
+ *
+ * @param packageJson - The project's `package.json`.
+ * @returns The problem, or `null` when there is no `version` script.
+ */
+export function getReleaseScriptProblem(packageJson: PackageJson): null | ReleasePreflightProblem {
+  const versionScript = packageJson.scripts?.version;
+  if (versionScript === undefined) {
+    return null;
+  }
+
+  const hasReleaseScript = packageJson.scripts?.['release'] !== undefined;
+  return {
+    fix: hasReleaseScript
+      ? 'remove the `version` script from `package.json`; `release` is already the release entry.'
+      : `rename the \`version\` script in \`package.json\` to \`release\` (\`"release": "${versionScript}"\`), and release with \`npm run release\`.`,
+    problem: '`package.json` still has a `version` script: npm runs it as a lifecycle hook of `npm version`, and the release entry is `release`.'
+  };
 }
 
 /**

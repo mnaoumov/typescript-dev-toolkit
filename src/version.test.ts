@@ -2253,7 +2253,7 @@ describe('updateVersion', () => {
       expect(message).toContain('- The release commit is on origin\'s main.');
       expect(message).toContain('- The tag 1.0.1 was not pushed.');
       expect(message).toContain('- The GitHub release 1.0.1 is not published.');
-      expect(message).toContain('npm run version \'--\' 1.0.1 --resume');
+      expect(message).toContain('npm run release \'--\' 1.0.1 --resume');
       expect(mockCloseReleasedIssues).not.toHaveBeenCalled();
     });
 

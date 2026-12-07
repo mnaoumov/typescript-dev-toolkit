@@ -435,7 +435,7 @@ Fails on a reference that sends a reader to the retired `obsidian-dev-utils` pac
 npx -p @mnaoumov/typescript-dev-toolkit rewrite-changelog [--write] [--releases | --sync-releases] [--overwrite-edited-releases] [--only=<versions>] [--path=<file>]
 ```
 
-Rewrites the published sections of `CHANGELOG.md` into the grouped layout that `npm run version` writes for a new release, so the project's history reads the same way as its next release. Run it from the repository root. Without `--write` it only reports what it would do.
+Rewrites the published sections of `CHANGELOG.md` into the grouped layout that `npm run release` writes for a new release, so the project's history reads the same way as its next release. Run it from the repository root. Without `--write` it only reports what it would do.
 
 - **A section is rewritten only if it is still a flat list of commit subjects.** Its bullets are matched back to the first-parent commits between its tag and the previous section's tag. That recovers the issue title an issue-closing `re #<n>` merge carries in its body, and the `BREAKING CHANGE:` footer. A bullet that no commit matches is grouped from its own text.
 - **Any other section was written or edited by a person, so it is kept as it is.** That covers prose, sub-headings and an already grouped section, so a second run changes nothing.
@@ -514,8 +514,8 @@ Run the commands through `npm run` with a [jiti](https://github.com/unjs/jiti) e
     "format": "jiti scripts/format.ts",
     "gate": "jiti scripts/gate.ts",
     "lint": "jiti scripts/lint.ts",
-    "test": "jiti scripts/test.ts",
-    "version": "jiti scripts/version.ts"
+    "release": "jiti scripts/version.ts",
+    "test": "jiti scripts/test.ts"
   }
 }
 ```

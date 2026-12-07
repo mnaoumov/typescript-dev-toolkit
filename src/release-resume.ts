@@ -328,5 +328,5 @@ export async function continueRelease(params: ContinueReleaseParams): Promise<vo
  * @returns The command, as typed in PowerShell or a POSIX shell.
  */
 export function getResumeCommand(version: string): string {
-  return `npm run version '--' ${version} --resume`;
+  return `npm run release '--' ${version} --resume`;
 }

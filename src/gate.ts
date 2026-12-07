@@ -69,7 +69,7 @@ export interface GateOptions {
 
   /**
    * Whether to run the verification checks. When `false`, only the build runs, which is what
-   * `npm run version -- --no-checks` does.
+   * `npm run release -- --no-checks` does.
    *
    * @default `true`
    */
@@ -93,7 +93,7 @@ export interface GateOptions {
 }
 
 /**
- * Runs the verification sequence that `npm run version` runs as its preflight.
+ * Runs the verification sequence that `npm run release` runs as its preflight.
  *
  * The order is deliberate. The lockfile check ({@link assertPackageLockIntegrity}) comes first, because it
  * is an in-process JSON read that takes well under a second. The dependency check comes next, when the project
@@ -105,7 +105,7 @@ export interface GateOptions {
  *
  * Every step but `build` is run with {@link npmRunOptional}, so it is skipped when the project does not define
  * it: a project that chose no formatter, spell checker, markdown linter or linter has nothing to check there,
- * and requiring those scripts made `npm run version` die on its first step in exactly those projects. `build`
+ * and requiring those scripts made `npm run release` die on its first step in exactly those projects. `build`
  * stays required, because a release with nothing built has nothing to ship. The test step is the one place that reads that skip: `test:coverage` is preferred, and
  * `test` runs only as its fallback, so the suite is never run twice. The unit tests stay ahead of
  * `test:integration` for the same fastest-first reason — a broken unit test should fail before an

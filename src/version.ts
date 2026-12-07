@@ -1048,7 +1048,7 @@ export async function publishGitHubRelease(newVersion: string, options: PublishG
 /**
  * Continues a release that stopped after its local tag: a failed push, a GitHub outage, Ctrl+C. Run it with the
  * release branch checked out at the tagged commit, which is where the stopped release left it
- * (`npm run version '--' <version> --resume`).
+ * (`npm run release '--' <version> --resume`).
  *
  * Every step checks origin first and skips what is already there (see {@link continueRelease}): the branch is pushed
  * without force when origin's lacks the release commit, the tag when origin has none (one naming another commit is
