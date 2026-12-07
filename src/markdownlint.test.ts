@@ -339,6 +339,39 @@ describe('lint', () => {
     );
   });
 
+  // The shared nano-staged config passes staged files by path, so a tracked vendored package's README reached
+  // `markdownlint-cli2 --fix` and linkinator, and failed the commit on the upstream README's own broken links.
+  it('should drop explicit paths inside a node_modules folder from both tools', async () => {
+    mockExistsSync.mockReturnValue(true);
+    mockGetRootFolder.mockReturnValue('/root');
+    await lint({ paths: ['/root/README.md', '/root/demo-vault/_assets/Toolkit/node_modules/uuid/README.md', '/root/node_modules-migration.md'] });
+    expect(mockExecFromRoot).toHaveBeenCalledWith(
+      expect.arrayContaining(['markdownlint-cli2', { batchedArguments: ['/root/README.md', '/root/node_modules-migration.md'] }])
+    );
+    expect(mockExecFromRoot).toHaveBeenCalledWith(
+      expect.arrayContaining(['linkinator', { batchedArguments: ['README.md', 'node_modules-migration.md'] }]),
+      LINKINATOR_OPTIONS
+    );
+  });
+
+  it('should keep the path as given when it names the root folder itself', async () => {
+    mockExistsSync.mockReturnValue(true);
+    mockGetRootFolder.mockReturnValue('/root');
+    await lint({ paths: ['/root'] });
+    expect(mockExecFromRoot).toHaveBeenCalledWith(
+      expect.arrayContaining(['linkinator', { batchedArguments: ['/root'] }]),
+      LINKINATOR_OPTIONS
+    );
+  });
+
+  // An emptied list must not fall back to linting the whole repository.
+  it('should lint nothing when every explicit path is inside a node_modules folder', async () => {
+    mockExistsSync.mockReturnValue(true);
+    mockGetRootFolder.mockReturnValue('/root');
+    await lint({ paths: [String.raw`\root\node_modules\uuid\README.md`, 'vendor/node_modules/a/CHANGELOG.md'] });
+    expect(mockExecFromRoot).not.toHaveBeenCalled();
+  });
+
   // Given one file, linkinator served that file's own folder, so a staged `docs/write-up.md` 404'd its
   // `../THIRD-PARTY-NOTICES.md` link in the pre-commit hook while the whole-repo lint passed.
   it('should serve linkinator from the absolute root folder, so a lone file resolves links above its folder', async () => {
