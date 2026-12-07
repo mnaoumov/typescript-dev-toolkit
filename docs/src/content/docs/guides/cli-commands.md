@@ -297,6 +297,8 @@ import { assertCleanDependencies } from '@mnaoumov/typescript-dev-toolkit/check-
 
 Fails on an `npm audit` advisory and on an `npm warn` line from an install, in every npm package of the repository: each folder holding a `package-lock.json` that git does not ignore, nested ones included. It runs `npm audit --json` and `npm ci --dry-run` in each folder, so it installs nothing. Every advisory fails, whatever its severity, and so does every warning, such as an install script that npm blocked or a peer dependency that an override forces.
 
+It runs from the nearest folder above the current one that holds a `package.json`. A repository with no `package.json` at its top, whose packages all sit in sub-folders, is checked from the top of its git repository instead, so run it there and every package is checked.
+
 ```typescript
 // scripts/check-dependencies.ts
 import { assertCleanDependencies } from '@mnaoumov/typescript-dev-toolkit/check-dependencies';

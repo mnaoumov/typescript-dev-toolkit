@@ -29,6 +29,7 @@ import {
   dirname,
   join
 } from 'node:path';
+import process from 'node:process';
 
 import { exec } from './exec.ts';
 import { getNonIgnoredFiles } from './git.ts';
@@ -293,9 +294,9 @@ interface AuditVulnerabilityJson {
  * @returns A {@link Promise} that resolves when nothing was found.
  */
 export async function assertCleanDependencies(options: AssertCleanDependenciesOptions = {}): Promise<void> {
-  const root = getRootFolder(options.cwd);
+  const root = await findDependencyCheckRoot(options.cwd);
   if (root === null) {
-    throw new Error('Could not find the project root: no package.json above the current folder.');
+    throw new Error('Could not find the project root: no package.json above the current folder, and it is not inside a git repository.');
   }
 
   const exceptionsPath = join(root, DEPENDENCY_CHECK_EXCEPTIONS_FILE_NAME);
@@ -382,6 +383,30 @@ export function evaluateFindings(params: EvaluateFindingsParams): EvaluatedFindi
 }
 
 /**
+ * Finds the folder the check runs from: the nearest folder above `cwd` that holds a `package.json`, or, when there is
+ * none, the top of the git repository `cwd` is in. The second is for a repository whose packages all sit in
+ * sub-folders, with no `package.json` at its top.
+ *
+ * @param cwd - A folder inside the repository. Defaults to the current one.
+ * @returns A {@link Promise} that resolves with the folder, or with `null` when there is neither.
+ */
+export async function findDependencyCheckRoot(cwd?: string): Promise<null | string> {
+  const packageRoot = getRootFolder(cwd);
+  if (packageRoot !== null) {
+    return packageRoot;
+  }
+
+  const result = await exec(['git', 'rev-parse', '--show-toplevel'], {
+    cwd: cwd ?? process.cwd(),
+    isQuiet: true,
+    shouldIgnoreExitCode: true,
+    shouldIncludeDetails: true
+  });
+  const topLevel = result.stdout.trim();
+  return result.exitCode === 0 && topLevel !== '' ? topLevel : null;
+}
+
+/**
  * Lists the folders, relative to the root and separated by `/`, that hold a `package-lock.json` git does not ignore.
  * The root is `.`. Outside a git repository only the root is checked.
  *
@@ -389,7 +414,7 @@ export function evaluateFindings(params: EvaluateFindingsParams): EvaluatedFindi
  * @returns A {@link Promise} that resolves with the folders, the root first.
  */
 export async function findPackageLockFolders(root: string): Promise<string[]> {
-  const files = await getNonIgnoredFiles({ patterns: [PACKAGE_LOCK_FILE_NAME, `*/${PACKAGE_LOCK_FILE_NAME}`] });
+  const files = await getNonIgnoredFiles({ cwd: root, patterns: [PACKAGE_LOCK_FILE_NAME, `*/${PACKAGE_LOCK_FILE_NAME}`] });
   if (files === null) {
     return existsSync(join(root, PACKAGE_LOCK_FILE_NAME)) ? ['.'] : [];
   }
