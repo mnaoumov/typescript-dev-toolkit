@@ -21,7 +21,8 @@ interface FakeChild extends EventEmitter {
   stdout: PassThrough;
 }
 
-const { mockExecFromRoot, mockSpawn } = vi.hoisted(() => ({
+const { mockExec, mockExecFromRoot, mockSpawn } = vi.hoisted(() => ({
+  mockExec: vi.fn<(command: unknown, options?: unknown) => Promise<string>>(),
   mockExecFromRoot: vi.fn<(command: unknown, options?: unknown) => Promise<string>>(),
   mockSpawn: vi.fn()
 }));
@@ -29,6 +30,11 @@ const { mockExecFromRoot, mockSpawn } = vi.hoisted(() => ({
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: mockSpawn
+}));
+
+vi.mock('./exec.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./exec.ts')>()),
+  exec: mockExec
 }));
 
 vi.mock('./root.ts', async (importOriginal) => ({
@@ -57,6 +63,16 @@ describe('getNonIgnoredFiles', () => {
       ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.md', '*.mdx'],
       { isQuiet: true }
     );
+  });
+
+  it('should list from the given folder, which needs no package.json', async () => {
+    mockExec.mockResolvedValue('a/package-lock.json\0');
+    expect(await getNonIgnoredFiles({ cwd: '/repo', patterns: ['*.json'] })).toEqual(['a/package-lock.json']);
+    expect(mockExec).toHaveBeenCalledWith(
+      ['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '*.json'],
+      { cwd: '/repo', isQuiet: true }
+    );
+    expect(mockExecFromRoot).not.toHaveBeenCalled();
   });
 
   it('should split the NUL-separated output', async () => {

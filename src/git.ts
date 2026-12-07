@@ -21,12 +21,18 @@
 import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 
+import { exec } from './exec.ts';
 import { execFromRoot } from './root.ts';
 
 /**
  * Options for {@link getNonIgnoredFiles}.
  */
 export interface GetNonIgnoredFilesOptions {
+  /**
+   * The folder to list from; the paths are relative to it. When omitted, the package root above the current folder.
+   */
+  readonly cwd?: string | undefined;
+
   /**
    * Git pathspecs limiting the listing, e.g. `['*.md']`. When omitted, every non-ignored file is listed.
    *
@@ -53,7 +59,7 @@ const NUL_SEPARATOR = '\0';
  * git repository (a tarball checkout, for instance). Callers fall back to their own listing in that case.
  */
 export async function getNonIgnoredFiles(options?: GetNonIgnoredFilesOptions): Promise<null | string[]> {
-  const { patterns = [] } = options ?? {};
+  const { cwd, patterns = [] } = options ?? {};
   const command = [
     'git',
     'ls-files',
@@ -66,7 +72,7 @@ export async function getNonIgnoredFiles(options?: GetNonIgnoredFilesOptions): P
 
   let stdout: string;
   try {
-    stdout = await execFromRoot(command, { isQuiet: true });
+    stdout = cwd === undefined ? await execFromRoot(command, { isQuiet: true }) : await exec(command, { cwd, isQuiet: true });
   } catch {
     return null;
   }

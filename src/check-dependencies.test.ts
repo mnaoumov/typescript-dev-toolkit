@@ -6,6 +6,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import process from 'node:process';
 import {
   afterEach,
   beforeEach,
@@ -21,6 +22,7 @@ import {
   assertCleanDependencies,
   DEPENDENCY_CHECK_EXCEPTIONS_FILE_NAME,
   evaluateFindings,
+  findDependencyCheckRoot,
   findPackageLockFolders,
   formatDependencyCheckProblems,
   parseAuditReport,
@@ -346,6 +348,40 @@ describe('formatDependencyCheckProblems', () => {
     })).toContain('  warning "peer eslint" (expires 2027-01-01)');
   });
 });
+describe('findDependencyCheckRoot', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('should take the nearest package root and not ask git', async () => {
+    mockGetRootFolder.mockReturnValue('/repo/pkg');
+    await expect(findDependencyCheckRoot('/repo/pkg/src')).resolves.toBe('/repo/pkg');
+    expect(mockExec).not.toHaveBeenCalled();
+  });
+
+  it('should fall back to the top of the git repository when no package.json is above the folder', async () => {
+    mockGetRootFolder.mockReturnValue(null);
+    mockExec.mockResolvedValue(result('/repo\n'));
+    await expect(findDependencyCheckRoot('/repo/docs')).resolves.toBe('/repo');
+    expect(mockExec).toHaveBeenCalledWith(['git', 'rev-parse', '--show-toplevel'], expect.objectContaining({ cwd: '/repo/docs' }));
+  });
+
+  it('should default to the current folder', async () => {
+    mockGetRootFolder.mockReturnValue(null);
+    mockExec.mockResolvedValue(result('/repo\n'));
+    await expect(findDependencyCheckRoot()).resolves.toBe('/repo');
+    expect(mockExec).toHaveBeenCalledWith(['git', 'rev-parse', '--show-toplevel'], expect.objectContaining({ cwd: process.cwd() }));
+  });
+
+  it('should find nothing outside a package and outside git', async () => {
+    mockGetRootFolder.mockReturnValue(null);
+    mockExec.mockResolvedValue(result('', 128, 'fatal: not a git repository'));
+    await expect(findDependencyCheckRoot('/tmp')).resolves.toBeNull();
+    mockExec.mockResolvedValue(result(''));
+    await expect(findDependencyCheckRoot('/tmp')).resolves.toBeNull();
+  });
+});
+
 describe('findPackageLockFolders', () => {
   let root: string;
 
@@ -361,6 +397,7 @@ describe('findPackageLockFolders', () => {
   it('should list the root first, then the nested folders in order, once each', async () => {
     mockGetNonIgnoredFiles.mockResolvedValue(['workflow-scripts/package-lock.json', 'docs/package-lock.json', 'package-lock.json', 'docs/package-lock.json']);
     await expect(findPackageLockFolders(root)).resolves.toEqual(['.', 'docs', 'workflow-scripts']);
+    expect(mockGetNonIgnoredFiles).toHaveBeenCalledWith({ cwd: root, patterns: ['package-lock.json', '*/package-lock.json'] });
   });
 
   it('should ignore a file that only ends with the lockfile name', async () => {
@@ -484,8 +521,23 @@ describe('assertCleanDependencies', () => {
     await expect(assertCleanDependencies()).resolves.toBeUndefined();
   });
 
+  it('should check every nested package of a repository with no package.json at its top', async () => {
+    mockGetRootFolder.mockReturnValue(null);
+    mockGetNonIgnoredFiles.mockResolvedValue(['nested/package-lock.json']);
+    mockExec.mockImplementation((command, options) => {
+      if (command[0] === 'git') {
+        return Promise.resolve(result(`${root}\n`));
+      }
+      expect(options.cwd).toBe(join(root, 'nested'));
+      return Promise.resolve(result(command[1] === 'audit' ? AUDIT_CLEAN : DRY_RUN_CLEAN));
+    });
+    await expect(assertCleanDependencies({ today: TODAY })).resolves.toBeUndefined();
+    expect(mockExec).toHaveBeenCalledTimes(3);
+  });
+
   it('should throw outside a project', async () => {
     mockGetRootFolder.mockReturnValue(null);
+    mockExec.mockResolvedValue(result('', 128, 'fatal: not a git repository'));
     await expect(assertCleanDependencies()).rejects.toThrow('Could not find the project root');
   });
 });
