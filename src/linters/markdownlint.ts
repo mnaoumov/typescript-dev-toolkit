@@ -111,17 +111,23 @@ export async function lint(options?: LintOptions): Promise<void> {
     await cp(defaultConfigFilePath, resolvePathFromRootSafe({ path: basename(defaultConfigFilePath) }));
   }
 
-  /* v8 ignore start -- The paths-provided branches are only exercised by consumer projects passing file lists. */
-  const targets = paths?.length ? paths : [RepoPaths.CurrentFolder];
-  /* v8 ignore stop */
+  const rootFolder = getRootFolder() ?? process.cwd();
+  // An explicit path inside a `node_modules` folder is dropped, as the whole-repo walk drops it: the shared nano-staged
+  // config hands every staged file over by path, so a tracked vendored package's README was rewritten by `--fix` and
+  // then failed the commit on its own upstream links. A list that empties lints nothing, since no paths means the repo.
+  const explicitFiles = (paths ?? [])
+    .map((path) => ({ path, relativePath: relative(rootFolder, path).replaceAll('\\', '/') || path }))
+    .filter(({ relativePath }) => !checkIsInNodeModules(relativePath));
+  if (paths?.length && explicitFiles.length === 0) {
+    return;
+  }
+
+  const targets = explicitFiles.length > 0 ? explicitFiles.map(({ path }) => path) : [RepoPaths.CurrentFolder];
   await execFromRoot([...resolveToolCommand({ tool: 'markdownlint-cli2' }), ...(shouldFix ? ['--fix'] : []), { batchedArguments: targets }]);
 
-  /* v8 ignore start -- The paths-provided branch is only exercised by consumer projects passing file lists. */
-  const rootFolder = getRootFolder() ?? process.cwd();
-  const mdFiles = paths?.length
-    ? paths.map((p) => relative(rootFolder, p).replaceAll('\\', '/') || p)
+  const mdFiles = explicitFiles.length > 0
+    ? explicitFiles.map(({ relativePath }) => relativePath)
     : await getMarkdownFiles();
-  /* v8 ignore stop */
   const linkCheckFiles = mdFiles.filter((mdFile) => linkCheckExcludeGlobs.every((excludeGlob) => !matchesGlob(mdFile, excludeGlob)));
   // `linkinator` with no LOCATION prints its usage and exits non-zero, so a list emptied by the exclusions has nothing to check.
   if (linkCheckFiles.length === 0) {
