@@ -89,6 +89,7 @@ describe('defineEslintConfigs', () => {
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-keyword-identifiers')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-direct-dispose-call')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-muted-prompt')).toBe('error');
+    expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-top-level-global')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-child-process-shell')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-undefined-return-type')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-spread')).toBe('error');
