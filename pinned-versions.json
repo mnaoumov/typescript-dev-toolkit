@@ -26,9 +26,9 @@
     },
     "js-yaml": {
       "section": "overrides",
-      "why": "Starlight declares js-yaml ^4 and loads it through a default import, which js-yaml 5 (ESM-only, no default export) does not provide, so the tree must stay on 4.x. 4.3.1 and below sit inside GHSA-2883-xcg3-v3hh; 4.3.2 is the patched release on the v4-legacy dist-tag. The override also holds markdownlint-cli2 below the js-yaml 5 it exact-pins for itself, which works because it only uses the named `load` export, which js-yaml 4 has. The check tracks the v4-legacy dist-tag, because a backport there is the only way an advisory leaves this tree while Starlight is on 4.x.",
+      "why": "Starlight declares js-yaml ^4 and loads it through a default import, which js-yaml 5 (ESM-only, no default export) does not provide, so the tree must stay on 4.x. 4.3.1 and below sit inside GHSA-2883-xcg3-v3hh; 4.3.3 is the newest patched release on the v4-legacy dist-tag (4.3.2 fixed it; 4.3.3, 2026-12-06, limits array-key string length against a DoS). The override also holds markdownlint-cli2 below the js-yaml 5 it exact-pins for itself, which works because it only uses the named `load` export, which js-yaml 4 has. The check tracks the v4-legacy dist-tag, because a backport there is the only way an advisory leaves this tree while Starlight is on 4.x.",
       "check": "npm view js-yaml dist-tags.v4-legacy",
-      "expect": "4.3.2",
+      "expect": "4.3.3",
       "manualCheck": "A newer v4-legacy publish means read its changelog and move this pin onto it. The override can go once nothing needs js-yaml 4, i.e. when `node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/@astrojs/starlight/package.json','utf8')).dependencies['js-yaml'])\"` stops reporting ^4.x. Verify either change with `npm run docs:build` and `npm run lint:md`."
     },
     "typescript": {
