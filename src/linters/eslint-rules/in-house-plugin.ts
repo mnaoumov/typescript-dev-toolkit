@@ -15,6 +15,7 @@ import { noChildProcessShell } from './no-child-process-shell.ts';
 import { noDirectDisposeCall } from './no-direct-dispose-call.ts';
 import { noKeywordIdentifiers } from './no-keyword-identifiers.ts';
 import { noMutedPrompt } from './no-muted-prompt.ts';
+import { noTopLevelGlobal } from './no-top-level-global.ts';
 import { noUndefinedReturnType } from './no-undefined-return-type.ts';
 import { noUnresolvedJsdocLink } from './no-unresolved-jsdoc-link.ts';
 import { noUnsafeClassInstanceAssignment } from './no-unsafe-class-instance-assignment.ts';
@@ -44,6 +45,7 @@ export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
   'no-direct-dispose-call': noDirectDisposeCall,
   'no-keyword-identifiers': noKeywordIdentifiers,
   'no-muted-prompt': noMutedPrompt,
+  'no-top-level-global': noTopLevelGlobal,
   'no-undefined-return-type': noUndefinedReturnType,
   'no-unresolved-jsdoc-link': noUnresolvedJsdocLink,
   'no-unsafe-class-instance-assignment': noUnsafeClassInstanceAssignment,

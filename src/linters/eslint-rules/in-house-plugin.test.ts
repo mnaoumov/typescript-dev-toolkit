@@ -22,6 +22,7 @@ describe('in-house plugin', () => {
       'no-direct-dispose-call',
       'no-keyword-identifiers',
       'no-muted-prompt',
+      'no-top-level-global',
       'no-undefined-return-type',
       'no-unresolved-jsdoc-link',
       'no-unsafe-class-instance-assignment',
