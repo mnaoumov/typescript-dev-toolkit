@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 14.1.1
+
+This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **docs-site:** warn on a 408 or 429 that outlasts the retries, rather than report a broken link
+
 ## 14.1.0
 
 This release has 1 new feature.
