@@ -84,6 +84,13 @@ export interface BrokenLink {
  */
 export interface CollectBrokenExternalLinksOptions {
   /**
+   * Receives each external link whose last answer was an HTTP `408` or `429` once its retries are spent. Such a link is
+   * not reported as broken: the server timed out or rate-limited the checker, which says nothing about whether the link
+   * exists. Defaults to printing the link with `console.warn`.
+   */
+  readonly onWarning?: (warning: BrokenLink) => void;
+
+  /**
    * The maximum number of in-flight probes against one host. Defaults to {@link DEFAULT_EXTERNAL_LINK_PER_HOST_CONCURRENCY}.
    */
   readonly perHostConcurrency?: number;
@@ -231,7 +238,8 @@ interface PendingProbe {
  *   {@link ExternalLinkProbeResult} that also carries the server's `Retry-After`.
  * @param concurrency - The maximum number of in-flight probes.
  * @param options - The per-host cap and the retry policy.
- * @returns Every external URL that did not return HTTP `200`, in the map's iteration order.
+ * @returns Every external URL that did not return HTTP `200`, in the map's iteration order, except one whose last answer
+ *   was a `408` or a `429`, which goes to {@link CollectBrokenExternalLinksOptions.onWarning} instead.
  */
 export async function collectBrokenExternalLinks(
   targets: Map<string, string>,
@@ -239,6 +247,7 @@ export async function collectBrokenExternalLinks(
   concurrency: number,
   options: CollectBrokenExternalLinksOptions = {}
 ): Promise<BrokenLink[]> {
+  const onWarning = options.onWarning ?? warnAboutLink;
   const perHostConcurrency = Math.max(1, options.perHostConcurrency ?? DEFAULT_EXTERNAL_LINK_PER_HOST_CONCURRENCY);
   const pending: PendingProbe[] = [...targets].map(([url, pageUrl], index) => ({ host: new URL(url).host, index, pageUrl, url }));
   const results: (BrokenLink | null)[] = Array.from({ length: pending.length }, () => null);
@@ -262,7 +271,12 @@ export async function collectBrokenExternalLinks(
       try {
         const httpStatus = await probeWithRetry(url, fetchUrlStatus, options.retry ?? {});
         if (httpStatus !== HTTP_OK_STATUS) {
-          results[index] = { httpStatus, pageUrl, reason: 'external-error', targetUrl: url };
+          const brokenLink: BrokenLink = { httpStatus, pageUrl, reason: 'external-error', targetUrl: url };
+          if (isUnverifiableStatus(httpStatus)) {
+            onWarning(brokenLink);
+          } else {
+            results[index] = brokenLink;
+          }
         }
       } finally {
         inFlightByHost.set(host, ensureNonNullable(inFlightByHost.get(host)) - 1);
@@ -494,6 +508,15 @@ function isTransientStatus(status: number): boolean {
 }
 
 /*
+ * GitHub answers a site's own Edit page links (one per page, all on github.com) with a 429 well past the retry budget: on
+ * 2026-12-08 a 65-page site failed its CI build on 15 of them. The markdown lint warns on a 408 and a 429 for the same
+ * reason (see AGENTS.md).
+ */
+function isUnverifiableStatus(status: number): boolean {
+  return status === HTTP_REQUEST_TIMEOUT_STATUS || status === HTTP_TOO_MANY_REQUESTS_STATUS;
+}
+
+/*
  * A site linking its sibling sites probes thousands of URLs on one host, and in CI GitHub Pages answers a few of them
  * with a 503, or drops the connection, while the page serves 200 a moment later. Three attempts a second apart gave up
  * too soon for that (2026-10-16), so the wait grows until the budget is spent.
@@ -530,4 +553,8 @@ function sleepWithTimeout(milliseconds: number): Promise<void> {
   return new Promise((resolvePromise) => {
     globalThis.setTimeout(resolvePromise, milliseconds);
   });
+}
+
+function warnAboutLink(warning: BrokenLink): void {
+  console.warn(`WARNING: ${formatBrokenLinks([warning])} The link is not counted as broken.`);
 }
