@@ -1,6 +1,9 @@
 import type { Mock } from 'vitest';
 
-import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import dedent from 'dedent';
 import {
@@ -328,6 +331,31 @@ describe('collectBrokenExternalLinks (retry)', () => {
 
     expect(delays.reduce((sum, delay) => sum + delay, 0)).toBe(DEFAULT_EXTERNAL_LINK_RETRY_TOTAL_BUDGET_IN_MILLISECONDS);
     expect(Math.max(...delays)).toBe(DEFAULT_EXTERNAL_LINK_RETRY_MAX_DELAY_IN_MILLISECONDS);
+  });
+
+  it.each([HTTP_TOO_MANY_REQUESTS, HTTP_REQUEST_TIMEOUT])('warns, and does not report, a %i that outlasts the budget', async (httpStatus) => {
+    const { retry } = createRetry();
+    const onWarning = vi.fn<(warning: BrokenLink) => void>();
+    const fetchUrlStatus = vi.fn(() => Promise.resolve(httpStatus));
+
+    await expect(collectBrokenExternalLinks(new Map([[EXTERNAL_URL, PAGE_URL]]), fetchUrlStatus, 1, { onWarning, retry })).resolves.toEqual([]);
+
+    expect(onWarning).toHaveBeenCalledExactlyOnceWith({ httpStatus, pageUrl: PAGE_URL, reason: 'external-error', targetUrl: EXTERNAL_URL });
+  });
+
+  it('prints a rate-limited link with console.warn when no onWarning is given', async () => {
+    const { retry } = createRetry();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
+    try {
+      await expect(collectBrokenExternalLinks(new Map([[EXTERNAL_URL, PAGE_URL]]), () => Promise.resolve(HTTP_TOO_MANY_REQUESTS), 1, { retry })).resolves
+        .toEqual([]);
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `WARNING: ${PAGE_URL} links to external URL ${EXTERNAL_URL} that returned HTTP 429. The link is not counted as broken.`
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('waits on a real timer when no sleep is injected', async () => {
