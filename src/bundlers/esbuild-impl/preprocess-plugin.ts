@@ -220,7 +220,6 @@ export function ensureBrowserProcess(): void {
   const existingProcess = globalThis.process as Partial<NodeJS.Process> | undefined;
 
   if (!existingProcess) {
-    // eslint-disable-next-line typescript-dev-toolkit/no-top-level-global -- A polyfill has to sit at the standard name.
     globalThis.process = browserProcess as NodeJS.Process;
     return;
   }
