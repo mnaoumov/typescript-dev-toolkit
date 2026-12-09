@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 14.1.2
+
+This release has 1 fix.
+
+### Fixed
+
+- **eslint:** skip host-owned globals in no-top-level-global
+
 ## 14.1.1
 
 This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
