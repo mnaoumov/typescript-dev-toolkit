@@ -16,13 +16,22 @@
  * The allowed names come from the `namespaces` option. Without it, the one allowed name is `__` plus the camelCase of
  * the nearest `package.json` `name`, scope dropped: `@mnaoumov/obsidian-lib` gives `__obsidianLib`.
  *
- * The check is syntactic. A key is checked only when it is known statically: an identifier, a string or a template
+ * A property the host already owns is not reported, because overwriting or stubbing it defines nothing new
+ * (`window.activeWindow`, `globalThis.app`, `window.open`). With type information, a property counts as host-owned when
+ * the global object's type declares it in a default library file (`lib.dom.d.ts`) or in a dependency (`@types/node`,
+ * `obsidian.d.ts`, any `declare global` under `node_modules`). A property only the project's own files declare (its own
+ * `declare global` block) is still reported. Without type information every write is reported.
+ *
+ * Apart from that, the check is syntactic. A key is checked only when it is known statically: an identifier, a string or a template
  * literal without expressions, or a `const` initialized with one of those. A global object reached through another
  * variable (`const g = globalThis; g.x = 1`) is not followed, and neither is a local binding named `window`, `self` or
  * `globalThis`.
  */
 
-import type { TSESTree } from '@typescript-eslint/utils';
+import type {
+  ParserServicesWithTypeInformation,
+  TSESTree
+} from '@typescript-eslint/utils';
 import type {
   Rule,
   Scope
@@ -88,6 +97,7 @@ export const noTopLevelGlobal: Rule.RuleModule = {
     const options = (context.options[0] ?? {}) as NoTopLevelGlobalOptions;
     const namespaces = options.namespaces ?? getDefaultNamespaces(context.filename);
     const allowedNames = new Set(namespaces);
+    const services = context.sourceCode.parserServices as Partial<ParserServicesWithTypeInformation>;
 
     return {
       AssignmentExpression(node: Rule.Node): void {
@@ -125,11 +135,12 @@ export const noTopLevelGlobal: Rule.RuleModule = {
       if (globalObjectName === null) {
         return;
       }
+      const globalObject = unwrap(target);
       const keyedMethodNames = ownerName === 'Reflect' ? REFLECT_KEYED_METHOD_NAMES : OBJECT_KEYED_METHOD_NAMES;
       if (keyedMethodNames.has(methodName)) {
         const [key] = rest;
         if (key !== undefined && key.type !== AST_NODE_TYPES.SpreadElement) {
-          reportKey(globalObjectName, getStaticValueKey(key), key);
+          reportKey(globalObject, globalObjectName, getStaticValueKey(key), key);
         }
         return;
       }
@@ -144,14 +155,14 @@ export const noTopLevelGlobal: Rule.RuleModule = {
         }
         for (const property of objectLiteral.properties) {
           if (property.type === AST_NODE_TYPES.Property) {
-            reportKey(globalObjectName, getPropertyKey(property.key, property.computed), property.key);
+            reportKey(globalObject, globalObjectName, getPropertyKey(property.key, property.computed), property.key);
           }
         }
       }
     }
 
-    function reportKey(globalObjectName: string, key: null | string, reportNode: TSESTree.Node): void {
-      if (key === null || allowedNames.has(key)) {
+    function reportKey(globalObject: TSESTree.Node, globalObjectName: string, key: null | string, reportNode: TSESTree.Node): void {
+      if (key === null || allowedNames.has(key) || isHostOwnedProperty(globalObject, key)) {
         return;
       }
       if (namespaces.length === 0) {
@@ -178,7 +189,22 @@ export const noTopLevelGlobal: Rule.RuleModule = {
       if (globalObjectName === null) {
         return;
       }
-      reportKey(globalObjectName, getPropertyKey(member.property, member.computed), member.property);
+      reportKey(unwrap(member.object), globalObjectName, getPropertyKey(member.property, member.computed), member.property);
+    }
+
+    function isHostOwnedProperty(globalObject: TSESTree.Node, key: string): boolean {
+      const { esTreeNodeToTSNodeMap, program } = services;
+      if (!program || !esTreeNodeToTSNodeMap) {
+        return false;
+      }
+      const checker = program.getTypeChecker();
+      const globalObjectType = checker.getTypeAtLocation(esTreeNodeToTSNodeMap.get(globalObject));
+      const declarations = checker.getPropertyOfType(globalObjectType, key)?.declarations ?? [];
+      return declarations.some((declaration) => {
+        const sourceFile = declaration.getSourceFile();
+        return program.isSourceFileDefaultLibrary(sourceFile) || program.isSourceFileFromExternalLibrary(sourceFile)
+          || sourceFile.fileName.replaceAll('\\', '/').includes('/node_modules/');
+      });
     }
 
     function getPropertyKey(key: TSESTree.Node, isComputed: boolean): null | string {

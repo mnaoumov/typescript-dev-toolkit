@@ -13,6 +13,7 @@ import {
   join,
   parse
 } from 'node:path';
+import { parser } from 'typescript-eslint';
 import {
   afterAll,
   describe,
@@ -162,5 +163,46 @@ ruleTester.run('no-top-level-global', toRuleTesterModule(noTopLevelGlobal), {
     { code: 'window.__fixturePackage = {};', filename: join(namelessPackageFolder, 'file.ts') },
     { code: 'window.__fixturePackage = {};', filename: join(malformedPackageFolder, 'file.ts') },
     { code: 'window.__fixturePackage = {};', filename: join(malformedPackageFolder, 'other.ts') }
+  ]
+});
+
+const DOM_REFERENCE = '/// <reference lib="dom" />\n';
+const NODE_REFERENCE = '/// <reference types="node" />\n';
+
+new RuleTester({
+  languageOptions: {
+    parser,
+    parserOptions: {
+      projectService: { allowDefaultProject: ['*.ts'], defaultProject: 'tsconfig.eslint-test.json' }
+    }
+  }
+}).run('no-top-level-global with type information', toRuleTesterModule(noTopLevelGlobal), {
+  invalid: [
+    {
+      // The project's own `declare global` adds the property, so writing it defines a new global.
+      code: 'export {};\ndeclare global { interface Window { __fooFixture: number } }\nwindow.__fooFixture = 1;',
+      errors: errorsFor('window', '__fooFixture'),
+      options: OPTIONS
+    },
+    {
+      code: 'export {};\ndeclare global { var __fooFixture: number; }\nglobalThis.__fooFixture = 1;',
+      errors: errorsFor('globalThis', '__fooFixture'),
+      options: OPTIONS
+    },
+    { code: `${DOM_REFERENCE}window.__fixture = 1;`, errors: errorsFor('window', '__fixture'), options: OPTIONS },
+    { code: `${DOM_REFERENCE}(window as any).__fixture = 1;`, errors: errorsFor('window', '__fixture'), options: OPTIONS },
+    { code: `${DOM_REFERENCE}window[0] = window;`, errors: errorsFor('window', '0'), options: OPTIONS },
+    { code: `${DOM_REFERENCE}Object.assign(window, { open, __fixture: 1 });`, errors: errorsFor('window', '__fixture'), options: OPTIONS }
+  ],
+  valid: [
+    // Host globals: `lib.dom.d.ts` and `@types/node` declare them, so a stub or a reset defines nothing new.
+    { code: `${DOM_REFERENCE}window.open = () => null;`, options: OPTIONS },
+    { code: `${DOM_REFERENCE}delete (window as any).AudioContext;`, options: OPTIONS },
+    { code: `${DOM_REFERENCE}self.IntersectionObserver = class {} as any;`, options: OPTIONS },
+    { code: `${DOM_REFERENCE}Object.defineProperty(window, 'location', { value: {} });`, options: OPTIONS },
+    { code: `${DOM_REFERENCE}Object.assign(window, { open });`, options: OPTIONS },
+    { code: `${NODE_REFERENCE}globalThis.process = {} as typeof process;`, options: OPTIONS },
+    { code: `${NODE_REFERENCE}Reflect.deleteProperty(globalThis, 'structuredClone');`, options: OPTIONS },
+    { code: 'globalThis.parseInt = Number.parseInt;', options: OPTIONS }
   ]
 });
