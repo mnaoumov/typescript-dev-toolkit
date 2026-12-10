@@ -12,9 +12,9 @@
   "pins": {
     "satteri": {
       "section": "devDependencies",
-      "why": "The docs-site mdast plugins import their types from satteri, and the runtime that calls them is the satteri @astrojs/markdown-satteri depends on, which is ^0.11.6 (astro and @astrojs/mdx pin that release). A different satteri here type-checks the plugins against an API the docs build never runs, so the dev copy stays on the release Astro uses. The peer range is ^0.10.5 || ^0.11.6, because Starlight 0.42 still depends on satteri ^0.10.3 directly and a consumer on an older @astrojs/markdown-satteri still runs 0.10; the plugins type-check unchanged against 0.11.",
+      "why": "The docs-site mdast plugins import their types from satteri, and the runtime that calls them is the satteri @astrojs/markdown-satteri depends on, which is ^0.11.7 since @astrojs/markdown-satteri 0.5.0 (astro 7.5 and @astrojs/mdx 8.2 depend on that release). A different satteri here type-checks the plugins against an API the docs build never runs, so the dev copy stays on the release Astro uses. The peer range is ^0.10.5 || ^0.11.6, because Starlight 0.42 still depends on satteri ^0.10.3 directly and a consumer on an older @astrojs/markdown-satteri still runs 0.10; the plugins type-check unchanged against 0.11.",
       "check": "npm view @astrojs/markdown-satteri dependencies.satteri",
-      "expect": "^0.11.6",
+      "expect": "^0.11.7",
       "manualCheck": "When the newest @astrojs/markdown-satteri moves to a newer satteri, move this pin, the satteri peer range and @astrojs/markdown-satteri together, and re-run the docs build. Once the peer range drops ^0.10.5, replace the two docs-site `context.setProperty` calls (deprecated in 0.11, which 0.10 needs because it has no `setField`) with `setField` and remove their no-deprecated disables."
     },
     "katex": {
@@ -36,6 +36,13 @@
       "why": "TypeScript 7 (tsgo) breaks this toolchain: @typescript-eslint's parser crashes on the native API, so type-aware ESLint cannot run on 7. @typescript-eslint peer-requires the range below, so 6.x is the last usable major. Propagates to the whole tree via overrides.typescript = $typescript.",
       "check": "node -e \"process.stdout.write(require('typescript-eslint/package.json').peerDependencies.typescript)\"",
       "expect": ">=4.8.4 <6.1.0"
+    },
+    "css-what": {
+      "section": "overrides",
+      "why": "Clears GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff (all css-what <8.1.0). Reached only through the docs site: astro -> svgo -> css-select 6, which declares css-what ^7.0.0, so no bump reaches the fix. css-what 8 ships an ES module build only; svgo 4 is an ES module and loads css-select's ES build, and the docs build passes on it.",
+      "check": "npm view svgo@latest dependencies.css-select",
+      "expect": "^6.0.0",
+      "manualCheck": "css-select 7 already takes css-what ^8. When the newest svgo moves to css-select 7 and astro takes that svgo, drop the override and this entry, and re-run `npm audit`."
     },
     "glob": {
       "section": "overrides",
