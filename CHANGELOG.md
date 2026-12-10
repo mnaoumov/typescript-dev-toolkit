@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 14.1.3
+
+This release has 1 fix.
+
+### Fixed
+
+- **deps:** admit @astrojs/markdown-satteri 0.5 in the peer range
+
 ## 14.1.2
 
 This release has 1 fix.
