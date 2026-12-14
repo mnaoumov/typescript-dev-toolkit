@@ -112,8 +112,8 @@ export async function ensureBiomeConfig(options?: EnsureBiomeConfigOptions): Pro
  * @param options - The {@link FormatOptions}.
  * @returns A {@link Promise} that resolves when the source code has been formatted.
  */
-export async function format(options?: FormatOptions): Promise<void> {
-  const { defaultConfigFilePath, paths, rewrite = true } = options ?? {};
+export async function format(options: FormatOptions = {}): Promise<void> {
+  const { defaultConfigFilePath, paths, rewrite = true } = options;
   await ensureBiomeConfig({ defaultConfigFilePath });
   const hasPaths = paths !== undefined && paths.length > 0;
 

@@ -84,7 +84,7 @@ export async function detectFormatter(): Promise<Formatter> {
  * @param options - The {@link FormatOptions}.
  * @returns A {@link Promise} that resolves when the source code has been formatted.
  */
-export async function format(options?: FormatOptions): Promise<void> {
-  const { formatter = await detectFormatter(), ...formatOptions } = options ?? {};
+export async function format(options: FormatOptions = {}): Promise<void> {
+  const { formatter = await detectFormatter(), ...formatOptions } = options;
   await FORMATTERS[formatter](formatOptions);
 }

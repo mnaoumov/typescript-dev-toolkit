@@ -44,8 +44,8 @@ export interface LintOptions {
  * @param options - The {@link LintOptions}.
  * @returns A {@link Promise} that resolves when the project lints clean.
  */
-export async function lint(options?: LintOptions): Promise<void> {
-  const { defaultConfigFilePath, paths, shouldFix } = options ?? {};
+export async function lint(options: LintOptions = {}): Promise<void> {
+  const { defaultConfigFilePath, paths, shouldFix } = options;
   await ensureBiomeConfig({ defaultConfigFilePath });
   const hasPaths = paths !== undefined && paths.length > 0;
 

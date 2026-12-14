@@ -511,7 +511,7 @@ function getDeclaredExportNames(statement: Statement): readonly string[] {
     return [];
   }
   if (isVariableStatement(statement)) {
-    return statement.declarationList.declarations.flatMap((declaration) => (isIdentifier(declaration.name) ? [declaration.name.text] : []));
+    return statement.declarationList.declarations.flatMap((declaration) => (isIdentifier(declaration.name) ? declaration.name.text : []));
   }
   if (
     (isFunctionDeclaration(statement) || isClassDeclaration(statement) || isInterfaceDeclaration(statement) || isTypeAliasDeclaration(statement)

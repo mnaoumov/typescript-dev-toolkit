@@ -87,8 +87,8 @@ export interface FormatOptions {
  * @param options - The {@link FormatOptions}.
  * @returns A {@link Promise} that resolves when the source code has been formatted.
  */
-export async function format(options?: FormatOptions): Promise<void> {
-  const { defaultConfigFilePath, paths, rewrite = true } = options ?? {};
+export async function format(options: FormatOptions = {}): Promise<void> {
+  const { defaultConfigFilePath, paths, rewrite = true } = options;
   const configArguments = await hasPrettierConfig()
     ? []
     : ['--config', defaultConfigFilePath ?? getSharedConfigFilePath(SharedConfigFile.Prettier)];

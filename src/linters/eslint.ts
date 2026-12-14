@@ -221,8 +221,8 @@ export function hasEslintConfig(): boolean {
  * {@link DEPRECATED_RULES_MESSAGE} when only the configuration is, and {@link describeFailureToLint}'s message when
  * ESLint never finished linting at all.
  */
-export async function lint(options?: LintOptions): Promise<void> {
-  const { defaultConfigFilePath, paths, shouldFix } = options ?? {};
+export async function lint(options: LintOptions = {}): Promise<void> {
+  const { defaultConfigFilePath, paths, shouldFix } = options;
   if (!hasEslintConfig() && defaultConfigFilePath) {
     getLibDebugger('ESLint:lint')('ESLint configuration file not found. Creating default config...');
     await cp(defaultConfigFilePath, resolvePathFromRootSafe({ path: basename(defaultConfigFilePath) }));

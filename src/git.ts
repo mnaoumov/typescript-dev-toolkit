@@ -58,8 +58,8 @@ const NUL_SEPARATOR = '\0';
  * separated by `/`; or with `null` when git cannot answer — it is not installed, or the project is not a
  * git repository (a tarball checkout, for instance). Callers fall back to their own listing in that case.
  */
-export async function getNonIgnoredFiles(options?: GetNonIgnoredFilesOptions): Promise<null | string[]> {
-  const { cwd, patterns = [] } = options ?? {};
+export async function getNonIgnoredFiles(options: GetNonIgnoredFilesOptions = {}): Promise<null | string[]> {
+  const { cwd, patterns = [] } = options;
   const command = [
     'git',
     'ls-files',

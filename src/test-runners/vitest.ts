@@ -117,8 +117,8 @@ export async function testWatch(options: TestWatchOptions = {}): Promise<void> {
  * @param projects - The project name prefixes.
  * @returns The `--project` flags array.
  */
-function buildProjectFlags(projects?: string[]): string[] {
-  return (projects ?? []).flatMap((project) => [`--project=${project}`, `--project=${project}:*`]);
+function buildProjectFlags(projects: string[] = []): string[] {
+  return projects.flatMap((project) => [`--project=${project}`, `--project=${project}:*`]);
 }
 
 /**

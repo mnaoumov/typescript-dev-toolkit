@@ -70,7 +70,7 @@ export function detectLinter(): Linter {
  * @param options - The {@link LintOptions}.
  * @returns A {@link Promise} that resolves when the project lints clean.
  */
-export async function lint(options?: LintOptions): Promise<void> {
-  const { linter = detectLinter(), ...lintOptions } = options ?? {};
+export async function lint(options: LintOptions = {}): Promise<void> {
+  const { linter = detectLinter(), ...lintOptions } = options;
   await LINTERS[linter](lintOptions);
 }

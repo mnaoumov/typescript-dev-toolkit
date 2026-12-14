@@ -40,8 +40,8 @@ export interface SpellcheckOptions {
  * @param options - The {@link SpellcheckOptions}.
  * @returns A {@link Promise} that resolves to a {@link CliTaskResult}, indicating the success or failure of the spellcheck.
  */
-export async function spellcheck(options?: SpellcheckOptions): Promise<void> {
-  const { paths } = options ?? {};
+export async function spellcheck(options: SpellcheckOptions = {}): Promise<void> {
+  const { paths } = options;
   /* v8 ignore start -- The paths-provided branch is only exercised by consumer projects passing file lists. */
   const targets = paths?.length ? paths : ['.'];
   /* v8 ignore stop */
