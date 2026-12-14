@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 14.1.4
+
+This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **deps:** admit satori 0.65 in the peer range
+
 ## 14.1.3
 
 This release has 1 fix.
