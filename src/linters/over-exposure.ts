@@ -1057,9 +1057,9 @@ function buildStringLiteralIndex(program: Program): ReadonlyMap<string, readonly
   }
 }
 
-function collectReferences(referencedSymbols: ReferencedSymbol[] | undefined): ReferenceLocation[] {
+function collectReferences(referencedSymbols: ReferencedSymbol[] = []): ReferenceLocation[] {
   const references: ReferenceLocation[] = [];
-  for (const referencedSymbol of referencedSymbols ?? []) {
+  for (const referencedSymbol of referencedSymbols) {
     for (const reference of referencedSymbol.references) {
       references.push({ fileName: reference.fileName, start: reference.textSpan.start });
     }

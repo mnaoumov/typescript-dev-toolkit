@@ -17,6 +17,8 @@ import type { ResolvePathFromRootSafeParams } from './root.ts';
 
 import { lint } from './linters/markdownlint.ts';
 
+const ESC = '\u{1B}';
+
 const {
   mockCp,
   mockExecFromRoot,
@@ -169,7 +171,7 @@ describe('lint', () => {
         '→ crawling README.md',
         '[0] https://img.shields.io/npm/v/@mnaoumov/typescript-lib',
         'README.md',
-        '  [\u{1B}[31m0\u{1B}[39m] \u{1B}[90mhttps://img.shields.io/npm/v/@mnaoumov/typescript-lib\u{1B}[39m',
+        `  [${ESC}[31m0${ESC}[39m] ${ESC}[90mhttps://img.shields.io/npm/v/@mnaoumov/typescript-lib${ESC}[39m`,
         'ERROR: Detected 1 broken links. Scanned 9 links in 634 seconds.'
       ];
       failWith(stderrLines.join('\n'));

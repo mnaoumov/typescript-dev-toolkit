@@ -436,6 +436,7 @@ describe('syncUpstreams', () => {
 
 describe('cleanCommandOutput', () => {
   const ESC = '\u{1B}';
+  const BEL = '\u{7}';
 
   it('removes color codes sent as ESC bytes', () => {
     expect(cleanCommandOutput(`${ESC}[32m✓${ESC}[39m a ${ESC}[2m(${ESC}[22m1 test${ESC}[2m)${ESC}[22m`)).toBe('✓ a (1 test)');
@@ -446,7 +447,7 @@ describe('cleanCommandOutput', () => {
   });
 
   it('removes cursor moves, OSC hyperlinks ended by BEL or ST, and two-character escapes', () => {
-    expect(cleanCommandOutput(`${ESC}[2K${ESC}[1Ga${ESC}]8;;https://x.test${ESC}\\link${ESC}]8;;\u{7}${ESC}Mb`)).toBe('alinkb');
+    expect(cleanCommandOutput(`${ESC}[2K${ESC}[1Ga${ESC}]8;;https://x.test${ESC}\\link${ESC}]8;;${BEL}${ESC}Mb`)).toBe('alinkb');
     expect(cleanCommandOutput(String.raw`^[]0;title^Gx^[]8;;u^[\y`)).toBe('xy');
   });
 

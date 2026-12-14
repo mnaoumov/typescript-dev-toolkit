@@ -86,8 +86,8 @@ export interface LintOptions {
  *
  * @param options - The {@link LintOptions}.
  */
-export async function lint(options?: LintOptions): Promise<void> {
-  const { defaultConfigFilePath, linkCheckExcludeGlobs = [], paths, shouldFix = false } = options ?? {};
+export async function lint(options: LintOptions = {}): Promise<void> {
+  const { defaultConfigFilePath, linkCheckExcludeGlobs = [], paths, shouldFix = false } = options;
   const configFiles = [
     RepoPaths.MarkdownlintCli2ConfigJsonc,
     RepoPaths.MarkdownlintCli2ConfigYaml,

@@ -24,7 +24,9 @@ const OG_HASH_LENGTH = 16;
 const FONT_VARIANT_COUNT = 2;
 const FONT_WEIGHT_REGULAR = 400;
 const FONT_WEIGHT_BOLD = 700;
-const PNG_SIGNATURE = Buffer.from('\u{89}PNG\r\n\u{1A}\n', 'binary');
+const PNG_HIGH_BIT_BYTE = '\u{89}';
+const PNG_END_OF_FILE_BYTE = '\u{1A}';
+const PNG_SIGNATURE = Buffer.from(`${PNG_HIGH_BIT_BYTE}PNG\r\n${PNG_END_OF_FILE_BYTE}\n`, 'binary');
 
 const temporaryDirectories: string[] = [];
 
