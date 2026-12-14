@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 15.0.0
+
+This release has 1 breaking change.
+
+### Breaking changes
+
+- **eslint:** adopt eslint-plugin-unicorn 81 in the shared config
+
 ## 14.1.4
 
 This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
