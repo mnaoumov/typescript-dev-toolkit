@@ -12,6 +12,7 @@ import type {
 } from './changelog-rewrite.ts';
 
 import {
+  linkChangelogReferences,
   rewriteChangelog,
   rewriteReleaseNotes
 } from './changelog-rewrite.ts';
@@ -273,11 +274,43 @@ describe('rewriteReleaseNotes', () => {
     expect(rewriteReleaseNotes('- fix: keep Some Plugin [BUG]  working', fixed)).toBe(fixed.newBody);
   });
 
+  it('should accept notes whose references the changelog has since linked', () => {
+    const linked = section({ oldBody: '- fix: one ([#1](https://github.com/owner/repo/issues/1))' });
+
+    expect(rewriteReleaseNotes('- fix: one (#1)', linked)).toBe(linked.newBody);
+  });
+
   it('should refuse notes edited after publishing', () => {
     expect(rewriteReleaseNotes('- fix: one, explained\n\n**Full Changelog**: https://example.com', section())).toBeNull();
     expect(rewriteReleaseNotes('- fix: one, explained\n\n**npm**: https://www.npmjs.com/package/x/v/1.0.0\n\n**Full Changelog**: https://example.com', section())).toBeNull();
     expect(rewriteReleaseNotes('- fix: one, explained\n\n**Full Changelog**: https://example.com', section(), true)).toBe(
       'This release has 1 fix.\n\n### Fixed\n\n- one\n\n**Full Changelog**: https://example.com'
     );
+  });
+});
+
+describe('linkChangelogReferences', () => {
+  it('should link the trailing references of every bullet, in any layout, and change nothing else', () => {
+    const changelog = '# CHANGELOG\r\n\r\n## 2.0.0\r\n\r\n### Fixed\r\n\r\n- two (#2)\r\n  * nested (#5)\r\n\r\n## 1.0.0\r\n\r\nProse (#1).\r\n- see (#1) here\r\n';
+
+    const result = linkChangelogReferences(changelog, 'https://github.com/owner/repo', ['v2.0.0']);
+
+    expect(result.content).toBe(
+      '# CHANGELOG\n\n## 2.0.0\n\n### Fixed\n\n- two ([#2](https://github.com/owner/repo/issues/2))\n  * nested ([#5](https://github.com/owner/repo/issues/5))\n\n## 1.0.0\n\nProse (#1).\n- see (#1) here\n'
+    );
+    expect(result.linked).toEqual([{
+      linkedLineCount: 2,
+      newBody: '### Fixed\n\n- two ([#2](https://github.com/owner/repo/issues/2))\n  * nested ([#5](https://github.com/owner/repo/issues/5))',
+      oldBody: '### Fixed\n\n- two (#2)\n  * nested (#5)',
+      tag: 'v2.0.0',
+      version: '2.0.0'
+    }]);
+  });
+
+  it('should leave a changelog with no section as it is', () => {
+    expect(linkChangelogReferences('# CHANGELOG\n\n- loose (#1)\n', 'https://github.com/owner/repo', [])).toEqual({
+      content: '# CHANGELOG\n\n- loose (#1)\n',
+      linked: []
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import dedent from 'dedent';
 import {
   mkdtempSync,
   readFileSync,
@@ -47,6 +48,7 @@ interface FakeOptions {
   readonly editExitCode?: number;
   readonly editExitCodes?: readonly number[];
   readonly logExitCode?: number;
+  readonly originUrl?: string;
   readonly releaseBodies?: Record<string, string>;
   readonly releasesExitCode?: number;
   readonly tagExitCode?: number;
@@ -66,6 +68,11 @@ function fake(options: FakeOptions = {}): FakeDependencies {
       }
       if (command === 'git log --format=%B --first-parent -z 1.0.0..2.0.0') {
         throw new Error('2.0.0 has no tagged predecessor, so its range must not be read');
+      }
+      if (command === 'git config --get remote.origin.url') {
+        return options.originUrl === undefined
+          ? { exitCode: 1, stderr: '', stdout: '' }
+          : { exitCode: 0, stderr: '', stdout: `${options.originUrl}\n` };
       }
       if (command.startsWith('git log')) {
         return { exitCode: options.logExitCode ?? 0, stderr: 'bad revision\n', stdout: 'feat: start\n\nRefs #1\n\0\n\0' };
@@ -106,6 +113,7 @@ describe('parseRewriteChangelogArguments', () => {
     const defaults = {
       changelogPath: 'CHANGELOG.md',
       onlyReleases: [],
+      shouldLinkReferences: false,
       shouldOverwriteEditedReleases: false,
       shouldRewriteReleases: false,
       shouldSyncReleases: false,
@@ -119,22 +127,25 @@ describe('parseRewriteChangelogArguments', () => {
     expect(parseRewriteChangelogArguments(['--write', '--releases', '--overwrite-edited-releases', '--only=1.0.0, v2.0.0,', '--path=docs/CHANGELOG.md'])).toEqual({
       changelogPath: 'docs/CHANGELOG.md',
       onlyReleases: ['1.0.0', 'v2.0.0'],
+      shouldLinkReferences: false,
       shouldOverwriteEditedReleases: true,
       shouldRewriteReleases: true,
       shouldSyncReleases: false,
       shouldWrite: true
     });
     expect(parseRewriteChangelogArguments(['--sync-releases', '--only=1.0.0'])).toMatchObject({ onlyReleases: ['1.0.0'], shouldSyncReleases: true });
+    expect(parseRewriteChangelogArguments(['--link-references', '--releases'])).toMatchObject({ shouldLinkReferences: true, shouldRewriteReleases: true });
   });
 
   it('should refuse an unknown argument', () => {
     expect(() => parseRewriteChangelogArguments(['--dry-run', '-w'])).toThrow(
-      'rewrite-changelog: unknown argument "--dry-run", "-w". Known: --write, --releases, --sync-releases, --overwrite-edited-releases, --only=, --path=.'
+      'rewrite-changelog: unknown argument "--dry-run", "-w". Known: --write, --releases, --sync-releases, --link-references, --overwrite-edited-releases, --only=, --path=.'
     );
   });
 
   it('should refuse the combinations that could not do what they say', () => {
     expect(() => parseRewriteChangelogArguments(['--releases', '--sync-releases'])).toThrow('cannot be combined');
+    expect(() => parseRewriteChangelogArguments(['--link-references', '--sync-releases'])).toThrow('--link-references and --sync-releases cannot be combined');
     expect(() => parseRewriteChangelogArguments(['--only=1.0.0'])).toThrow('--only needs');
     expect(() => parseRewriteChangelogArguments(['--releases', '--only=,'])).toThrow('--only needs');
   });
@@ -188,6 +199,85 @@ describe('runRewriteChangelogCli', () => {
       'release 2.0.0: left alone, its notes are not the changelog section as it was (--overwrite-edited-releases rewrites it)',
       'gh release edit 0.1.0 --notes-file - <<< This release has 1 new feature.\n\n### New\n\n- start (#1)\n\n**Full Changelog**: https://example.com/commits/0.1.0',
       'release 0.1.0: rewritten'
+    ]);
+  });
+
+  it('should link the references of a regrouped section to origin', async () => {
+    const dependencies = fake({ originUrl: 'git@github.com:owner/repo.git' });
+
+    expect(await runRewriteChangelogCli(['--write'], dependencies)).toBe(0);
+
+    expect(dependencies.written.get('CHANGELOG.md')).toContain('- start ([#1](https://github.com/owner/repo/issues/1))\n');
+  });
+
+  it('should link the references of every section with --link-references, leaving the layout alone', async () => {
+    const changelog = dedent`
+      # CHANGELOG
+
+      ## 2.0.0
+
+      This release has 1 fix.
+
+      ### Fixed
+
+      - two (#2, other/repo#3)
+
+      ## 1.0.0
+
+      Written by hand (#1).
+
+      ## 0.1.0
+
+      - feat: start ([#1](https://github.com/owner/repo/issues/1))\n
+    `;
+    const dependencies = {
+      ...fake({ originUrl: 'https://github.com/owner/repo', releaseBodies: { '2.0.0': 'This release has 1 fix.\n\n### Fixed\n\n- two (#2, other/repo#3)' } }),
+      readFile: (): string => changelog
+    };
+
+    expect(await runRewriteChangelogCli(['--link-references', '--write', '--releases'], dependencies)).toBe(0);
+
+    const linkedSection = 'This release has 1 fix.\n\n### Fixed\n\n- two ([#2](https://github.com/owner/repo/issues/2), <https://github.com/other/repo/issues/3>)';
+    expect(dependencies.written.get('CHANGELOG.md')).toBe(changelog.replace('- two (#2, other/repo#3)', '- two ([#2](https://github.com/owner/repo/issues/2), <https://github.com/other/repo/issues/3>)'));
+    expect(dependencies.lines).toEqual([
+      '2.0.0: 1 line(s) with references linked',
+      'CHANGELOG.md: written',
+      `gh release edit 2.0.0 --notes-file - <<< ${linkedSection}`,
+      'release 2.0.0: rewritten'
+    ]);
+  });
+
+  it('should report a dry run of --link-references, and leave an untagged section out of the release edits', async () => {
+    const dependencies = {
+      ...fake({ originUrl: 'https://github.com/owner/repo' }),
+      readFile: (): string => '# CHANGELOG\n\n## 9.0.0\n\n- fix: nine (#9)\n'
+    };
+    expect(await runRewriteChangelogCli(['--link-references'], dependencies)).toBe(0);
+    expect(dependencies.lines).toEqual([
+      '9.0.0: 1 line(s) with references linked',
+      'CHANGELOG.md: dry run, nothing written (pass --write to apply)'
+    ]);
+
+    const withReleases = { ...fake({ originUrl: 'https://github.com/owner/repo' }), readFile: dependencies.readFile };
+    expect(await runRewriteChangelogCli(['--link-references', '--releases'], withReleases)).toBe(0);
+    expect(withReleases.lines.some((line) => line.startsWith('release '))).toBe(false);
+  });
+
+  it('should report a changelog with no bare reference left, and refuse --link-references without a GitHub origin', async () => {
+    const linked = fake({ originUrl: 'https://github.com/owner/repo' });
+    expect(await runRewriteChangelogCli(['--link-references'], linked)).toBe(0);
+    expect(linked.lines).toEqual(['CHANGELOG.md: no bare reference left to link']);
+
+    const stderrTexts: string[] = [];
+    vi.spyOn(process.stderr, 'write').mockImplementation((text) => {
+      stderrTexts.push(String(text));
+      return true;
+    });
+    expect(await runRewriteChangelogCli(['--link-references'], fake())).toBe(1);
+    expect(await runRewriteChangelogCli(['--link-references'], fake({ originUrl: 'https://gitlab.com/owner/repo.git' }))).toBe(1);
+    expect(stderrTexts).toEqual([
+      'rewrite-changelog: --link-references needs origin to be a GitHub repository, whose issues the references link to.\n',
+      'rewrite-changelog: --link-references needs origin to be a GitHub repository, whose issues the references link to.\n'
     ]);
   });
 
@@ -375,7 +465,7 @@ describe('runRewriteChangelogCli', () => {
       'rewrite-changelog: git tag --list failed: not a git repository\n',
       'rewrite-changelog: git log --format=%B --first-parent -z 0.1.0 failed: bad revision\n',
       'rewrite-changelog: gh api --paginate repos/{owner}/{repo}/releases?per_page=100 --jq .[] | {tag: .tag_name, body: (.body // "")} failed: HTTP 404\n',
-      'rewrite-changelog: unknown argument "--bogus". Known: --write, --releases, --sync-releases, --overwrite-edited-releases, --only=, --path=.\n',
+      'rewrite-changelog: unknown argument "--bogus". Known: --write, --releases, --sync-releases, --link-references, --overwrite-edited-releases, --only=, --path=.\n',
       'unreadable\n'
     ]);
   });

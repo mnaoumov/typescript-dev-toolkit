@@ -45,6 +45,7 @@ import type { PackageLockJson } from './npm.ts';
 
 import {
   CHANGELOG_STYLES,
+  linkTrailingIssueReferences,
   renderGroupedChangelogSection
 } from './changelog-grouping.ts';
 import {
@@ -75,7 +76,8 @@ import {
 import { assertReleaseNotesAreReadable } from './release-notes-quality.ts';
 import {
   assertBranchNotBehindOrigin,
-  assertReleasePreflight
+  assertReleasePreflight,
+  parseGitHubRemoteSlug
 } from './release-preflight.ts';
 import {
   assertReleaseResumable,
@@ -1632,12 +1634,14 @@ async function composeChangelog(newVersion: string, changelogFilePath: string | 
     const commitRange = lastTag ? `${lastTag}..HEAD` : 'HEAD';
     const commitMessagesString = await execFromRoot(`git log ${commitRange} --format=%B --first-parent -z`, { isQuiet: true });
     const commitMessages = commitMessagesString.split('\0').filter(Boolean);
+    const repositoryUrl = await readOriginRepositoryUrl();
 
     if (changelogStyle === 'grouped') {
-      newChangeLog += `${renderGroupedChangelogSection(commitMessages.map((commitMessage) => toChangelogCommitEntry(commitMessage)))}\n`;
+      const entries = commitMessages.map((commitMessage) => toChangelogCommitEntry(commitMessage));
+      newChangeLog += `${renderGroupedChangelogSection(entries, { repositoryUrl })}\n`;
     } else {
       for (const commitMessage of commitMessages) {
-        newChangeLog += `- ${autolinkBareUrls(toChangelogEntry(commitMessage))}\n`;
+        newChangeLog += `- ${linkTrailingIssueReferences(autolinkBareUrls(toChangelogEntry(commitMessage)), repositoryUrl)}\n`;
       }
     }
   } else {
@@ -2021,6 +2025,19 @@ async function prepareChangelog(newVersion: string, options: UpdateChangelogOpti
   await assertChangelogHasNoForbiddenPatterns(settledChangeLog, newVersion);
   assertChangelogSectionIsReadable(settledChangeLog, newVersion);
   return settledChangeLog;
+}
+
+/**
+ * Reads the GitHub URL of `origin`, the repository the release is published to, which a bare `#n` reference in the
+ * generated section links to.
+ *
+ * @returns A {@link Promise} that resolves to `https://github.com/<owner>/<repo>`, or `null` when `origin` is missing
+ * or not a GitHub repository, in which case the references stay bare text.
+ */
+async function readOriginRepositoryUrl(): Promise<null | string> {
+  const originUrl = await execFromRoot(['git', 'config', '--get', 'remote.origin.url'], { isQuiet: true, shouldIgnoreExitCode: true });
+  const slug = parseGitHubRemoteSlug(originUrl);
+  return slug === null ? null : `https://github.com/${slug}`;
 }
 
 /**

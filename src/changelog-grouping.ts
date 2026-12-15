@@ -133,6 +133,27 @@ const ISSUE_FORM_PREFIX_REG_EXP = /^\[(?:BUG|FR)\]\s*(?=\S)/i;
 const ADVISORY_ONLY_DESCRIPTION_REG_EXP = /\b(?:advisory|advisories|audit|vulnerable|vulnerability|vulnerabilities)\b|\bGHSA-|\bCVE-\d/i;
 
 /**
+ * An entry line ending in a parenthesized list of issue references and nothing else: bare `#n`, `owner/repo#n`, an
+ * issue URL in angle brackets, or a reference already written as a link. A parenthesis holding anything else is prose.
+ */
+const TRAILING_REFERENCES_REG_EXP = /^(?<head>.*\S) \((?<references>(?:#\d+|[\w.-]+\/[\w.-]+#\d+|<https:\/\/github\.com\/[^\s<>]+>|\[[^\s[\]]*#\d+\]\(https:\/\/[^\s()]+\))(?:, (?:#\d+|[\w.-]+\/[\w.-]+#\d+|<https:\/\/github\.com\/[^\s<>]+>|\[[^\s[\]]*#\d+\]\(https:\/\/[^\s()]+\)))*)\)$/;
+
+const BARE_ISSUE_REFERENCE_REG_EXP = /^#(?<number>\d+)$/;
+
+const REPOSITORY_ISSUE_REFERENCE_REG_EXP = /^(?<slug>[\w.-]+\/[\w.-]+)#(?<number>\d+)$/;
+
+/**
+ * Options of {@link renderGroupedChangelogSection}.
+ */
+export interface RenderGroupedChangelogSectionOptions {
+  /**
+   * The repository's GitHub URL (`https://github.com/<owner>/<repo>`). With it, a bare `#n` reference is written as a
+   * link to that repository's issue (see {@link linkTrailingIssueReferences}); without it, it stays bare text.
+   */
+  readonly repositoryUrl?: null | string;
+}
+
+/**
  * A code span: a backtick run, the shortest text up to a backtick run of the same length.
  */
 const CODE_SPAN_REG_EXP = /(?<!`)(?<fence>`+)(?!`)[\s\S]*?(?<!`)\k<fence>(?!`)/g;
@@ -176,12 +197,50 @@ export function isConventionalChangelogEntry(entry: string): boolean {
 }
 
 /**
+ * Writes the issue references at the end of a changelog line as links, so they can be followed from the rendered
+ * `CHANGELOG.md`: GitHub autolinks a bare `#10` in a conversation or a release body, never in a repository file.
+ *
+ * Only a parenthesized list made of references alone at the end of the line is touched (`- fix: x (#10, <https://...>)`,
+ * or the `(#12)` a squash merge appends to its subject), and each such list right before it. In it a bare `#n` becomes `[#n](<repository>/issues/n)`, and an
+ * `owner/repo#n` becomes `<https://github.com/owner/repo/issues/n>`, the form the changelog already uses for another
+ * repository, because the spellchecker skips a URL but not a repository name. A URL or a link stays as it is, so the
+ * function can run over a line twice. `/issues/<n>` is right for a pull request or a discussion too: GitHub redirects
+ * it to the thread.
+ *
+ * @param line - The changelog line, with or without its bullet.
+ * @param repositoryUrl - The repository's GitHub URL (`https://github.com/<owner>/<repo>`). Without it a bare `#n` stays
+ *   bare text.
+ * @returns The line with its references linked.
+ */
+export function linkTrailingIssueReferences(line: string, repositoryUrl: null | string | undefined): string {
+  const groups = TRAILING_REFERENCES_REG_EXP.exec(line)?.groups;
+  if (!groups) {
+    return line;
+  }
+
+  const baseUrl = repositoryUrl?.replace(/\/+$/, '');
+  // The regular expression's `head` and `references` groups are not optional, so a match always fills them.
+  const references = String(groups['references']).split(', ').map((reference) => {
+    const bareNumber = BARE_ISSUE_REFERENCE_REG_EXP.exec(reference)?.groups?.['number'];
+    if (bareNumber !== undefined) {
+      return baseUrl ? `[#${bareNumber}](${baseUrl}/issues/${bareNumber})` : reference;
+    }
+
+    const repositoryGroups = REPOSITORY_ISSUE_REFERENCE_REG_EXP.exec(reference)?.groups;
+    return repositoryGroups ? `<https://github.com/${String(repositoryGroups['slug'])}/issues/${String(repositoryGroups['number'])}>` : reference;
+  });
+  // A squash merge's `(#7)` and the references the body adds are two groups in a row; each is linked.
+  return `${linkTrailingIssueReferences(String(groups['head']), repositoryUrl)} (${references.join(', ')})`;
+}
+
+/**
  * Renders the body of a new changelog section in the {@link ChangelogStyle} `grouped` layout.
  *
  * @param entries - The first-parent commits since the previous release, in `git log` order.
+ * @param options - The {@link RenderGroupedChangelogSectionOptions}.
  * @returns The section body, without its `## <version>` heading and without a trailing newline.
  */
-export function renderGroupedChangelogSection(entries: readonly ChangelogCommitEntry[]): string {
+export function renderGroupedChangelogSection(entries: readonly ChangelogCommitEntry[], options: RenderGroupedChangelogSectionOptions = {}): string {
   const sectionEntries = new Map<SectionDefinition, SectionEntry[]>();
   let maintenanceCount = 0;
 
@@ -212,7 +271,7 @@ export function renderGroupedChangelogSection(entries: readonly ChangelogCommitE
       continue;
     }
 
-    blocks.push(`### ${section.heading}`, list.map((sectionEntry) => `- ${toEntryLine(sectionEntry)}`).join('\n'));
+    blocks.push(`### ${section.heading}`, list.map((sectionEntry) => `- ${linkTrailingIssueReferences(toEntryLine(sectionEntry), options.repositoryUrl)}`).join('\n'));
   }
 
   return blocks.join('\n\n');
