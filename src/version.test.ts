@@ -970,6 +970,16 @@ describe('publishGitHubRelease', () => {
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('The 1.0.0 release is published, but closing the issues it carries failed'));
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('gh is offline'));
   });
+
+  it('should say the release is published when some released issues could not be processed', async () => {
+    setupReleaseNotesMocks();
+    mockExistsSync.mockReturnValue(true);
+    mockCloseReleasedIssues.mockResolvedValue([3, 7]);
+    const warnSpy = vi.spyOn(console, 'warn');
+    await publishGitHubRelease('1.0.0', { getReleaseAssetPaths: getAssetPaths('dist/build/main.js') });
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('The 1.0.0 release is published in full; only the issues #3, #7 could not be processed'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Do not run the release again'));
+  });
 });
 
 describe('autolinkBareUrls', () => {

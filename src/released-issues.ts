@@ -16,6 +16,10 @@
  * before the release, and without saying which release carries the change. So an issue that is already closed as
  * completed still gets the release link, unless one of its comments already carries this release's URL, which also
  * makes a second run post nothing.
+ *
+ * A number can also name a discussion, which shares the issue numbering but which the issues API answers with
+ * `404 Not Found`. Such a number is looked up as a discussion and never counted as a failure: nothing is posted to
+ * it, and an open one is listed as left open, because GitHub does not close a discussion from a commit either.
  */
 
 import { errorToString } from '@mnaoumov/typescript-lib/error';
@@ -66,6 +70,11 @@ export interface IssueReference {
   readonly number: number;
 }
 
+interface GitHubDiscussion {
+  readonly closed: boolean;
+  readonly title: string;
+}
+
 interface GitHubIssue {
   readonly labels: readonly GitHubLabel[];
   readonly pull_request?: unknown;
@@ -110,7 +119,23 @@ export async function closeReleasedIssues(params: CloseReleasedIssuesParams): Pr
 
   for (const reference of references) {
     try {
-      const issue = JSON.parse(await execFromRoot(['gh', 'api', `repos/${repoSlug}/issues/${String(reference.number)}`], { isQuiet: true })) as GitHubIssue;
+      const issueResult = await execFromRoot(['gh', 'api', `repos/${repoSlug}/issues/${String(reference.number)}`], {
+        isQuiet: true,
+        shouldIgnoreExitCode: true,
+        shouldIncludeDetails: true
+      });
+      if (issueResult.exitCode !== 0) {
+        if (!issueResult.stderr.includes('HTTP 404')) {
+          throw new Error(`gh api exited with code ${String(issueResult.exitCode)}: ${issueResult.stderr}`);
+        }
+        const discussion = await readDiscussion(repoSlug, reference.number);
+        if (!discussion.closed) {
+          leftOpenLines.push(`  #${String(reference.number)} ${discussion.title} (a discussion)`);
+        }
+        continue;
+      }
+
+      const issue = JSON.parse(issueResult.stdout) as GitHubIssue;
       if (issue.pull_request !== undefined) {
         continue;
       }
@@ -194,6 +219,32 @@ async function hasCommentContaining(repoSlug: string, issueNumber: number, text:
     isQuiet: true
   });
   return bodies.includes(text);
+}
+
+async function readDiscussion(repoSlug: string, discussionNumber: number): Promise<GitHubDiscussion> {
+  const slashIndex = repoSlug.indexOf('/');
+  const query = 'query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { discussion(number: $number) { closed title } } }';
+  let json: string;
+  try {
+    json = await execFromRoot([
+      'gh',
+      'api',
+      'graphql',
+      '-f',
+      `query=${query}`,
+      '-F',
+      `owner=${repoSlug.slice(0, slashIndex)}`,
+      '-F',
+      `name=${repoSlug.slice(slashIndex + 1)}`,
+      '-F',
+      `number=${String(discussionNumber)}`,
+      '--jq',
+      '.data.repository.discussion'
+    ], { isQuiet: true });
+  } catch (error) {
+    throw new Error(`#${String(discussionNumber)} is neither an issue nor a discussion of ${repoSlug}.`, { cause: error });
+  }
+  return JSON.parse(json) as GitHubDiscussion;
 }
 
 function toRepoSlug(repoUrl: string): null | string {
