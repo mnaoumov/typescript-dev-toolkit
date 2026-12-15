@@ -6,13 +6,15 @@ import {
   vi
 } from 'vitest';
 
+import type { ExecResult } from './exec.ts';
+
 import {
   closeReleasedIssues,
   getIssueReferences
 } from './released-issues.ts';
 
 const { mockExecFromRoot } = vi.hoisted(() => ({
-  mockExecFromRoot: vi.fn<(command: string | string[]) => Promise<string>>()
+  mockExecFromRoot: vi.fn<(command: string | string[]) => Promise<ExecResult | string>>()
 }));
 
 vi.mock('./root.ts', () => ({
@@ -25,6 +27,10 @@ const RELEASE_URL = `${REPO_URL}/releases/tag/1.1.0`;
 const PULL_REQUEST_KEY = 'pull_request';
 const STATE_REASON_KEY = 'state_reason';
 
+interface DiscussionFixture {
+  readonly closed?: boolean;
+}
+
 interface IssueFixture {
   readonly comments?: string;
   readonly labels?: string[];
@@ -35,9 +41,32 @@ interface IssueFixture {
 
 interface SetupParams {
   readonly commitMessages: string[];
+  readonly discussions?: ReadonlyMap<number, DiscussionFixture>;
   readonly issues?: Record<number, Error | IssueFixture>;
   readonly previousTag?: string;
   readonly repoUrl?: string;
+}
+
+function answerDiscussion(discussions: ReadonlyMap<number, DiscussionFixture>, $number: number): Promise<string> {
+  const discussion = discussions.get($number);
+  return discussion ? Promise.resolve(JSON.stringify({ closed: discussion.closed ?? false, title: `Discussion ${String($number)}` })) : Promise.reject(new Error('gh: Could not resolve to a Discussion'));
+}
+
+function answerIssue(params: Required<Pick<SetupParams, 'discussions' | 'issues'>>, $number: number): ExecResult {
+  const issue = params.issues[$number];
+  if (issue instanceof Error) {
+    return toFailedResult(issue.message);
+  }
+  if (params.discussions.has($number)) {
+    return toFailedResult('gh: Not Found (HTTP 404)');
+  }
+  return toSucceededResult(JSON.stringify({
+    labels: (issue?.labels ?? []).map((name) => ({ name })),
+    [PULL_REQUEST_KEY]: issue?.pullRequest,
+    state: issue?.state ?? 'open',
+    [STATE_REASON_KEY]: issue?.stateReason ?? null,
+    title: `Issue ${String($number)}`
+  }));
 }
 
 function getCommands(): string[] {
@@ -45,7 +74,7 @@ function getCommands(): string[] {
 }
 
 function setup(params: SetupParams): void {
-  const { commitMessages, issues = {}, previousTag = '1.0.0', repoUrl = REPO_URL } = params;
+  const { commitMessages, discussions = new Map(), issues = {}, previousTag = '1.0.0', repoUrl = REPO_URL } = params;
   mockExecFromRoot.mockImplementation((command) => {
     const commandString = Array.isArray(command) ? command.join(' ') : command;
     if (commandString.startsWith('gh repo view')) {
@@ -62,23 +91,21 @@ function setup(params: SetupParams): void {
       const issue = issues[Number(commentsMatch.groups?.['number'])];
       return Promise.resolve(issue instanceof Error ? '' : issue?.comments ?? '');
     }
-    const issueMatch = /^gh api repos\/owner\/repo\/issues\/(?<number>\d+)$/.exec(commandString);
-    if (issueMatch) {
-      const $number = Number(issueMatch.groups?.['number']);
-      const issue = issues[$number];
-      if (issue instanceof Error) {
-        return Promise.reject(issue);
-      }
-      return Promise.resolve(JSON.stringify({
-        labels: (issue?.labels ?? []).map((name) => ({ name })),
-        [PULL_REQUEST_KEY]: issue?.pullRequest,
-        state: issue?.state ?? 'open',
-        [STATE_REASON_KEY]: issue?.stateReason ?? null,
-        title: `Issue ${String($number)}`
-      }));
+    const discussionMatch = /^gh api graphql .* -F owner=owner -F name=repo -F number=(?<number>\d+) --jq/.exec(commandString);
+    if (discussionMatch) {
+      return answerDiscussion(discussions, Number(discussionMatch.groups?.['number']));
     }
-    return Promise.resolve('');
+    const issueMatch = /^gh api repos\/owner\/repo\/issues\/(?<number>\d+)$/.exec(commandString);
+    return issueMatch ? Promise.resolve(answerIssue({ discussions, issues }, Number(issueMatch.groups?.['number']))) : Promise.resolve('');
   });
+}
+
+function toFailedResult(stderr: string): ExecResult {
+  return { exitCode: 1, exitSignal: null, stderr, stdout: '' };
+}
+
+function toSucceededResult(stdout: string): ExecResult {
+  return { exitCode: 0, exitSignal: null, stderr: '', stdout };
 }
 
 describe('getIssueReferences', () => {
@@ -204,6 +231,30 @@ describe('closeReleasedIssues', () => {
     expect(await closeReleasedIssues({ newVersion: '1.1.0' })).toEqual([9]);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('Could not process issue #9 of owner/repo'));
     expect(mockExecFromRoot).toHaveBeenCalledWith(expect.arrayContaining(['gh', 'issue', 'close', '10']), expect.any(Object));
+  });
+
+  it('should look a 404 number up as a discussion, list an open one as left open and not count it as a failure', async () => {
+    setup({ commitMessages: ['feat: thing\n\nRefs #10', 'fixes #12'], discussions: new Map([[10, {}], [12, {}]]) });
+    const warnSpy = vi.spyOn(console, 'warn');
+    expect(await closeReleasedIssues({ newVersion: '1.1.0' })).toEqual([]);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('#10 Discussion 10 (a discussion)'));
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('#12 Discussion 12 (a discussion)'));
+    expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('Could not process'));
+    expect(getCommands().some((command) => command.startsWith('gh issue'))).toBe(false);
+  });
+
+  it('should not list a closed discussion', async () => {
+    setup({ commitMessages: ['Refs #13'], discussions: new Map([[13, { closed: true }]]) });
+    const warnSpy = vi.spyOn(console, 'warn');
+    expect(await closeReleasedIssues({ newVersion: '1.1.0' })).toEqual([]);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('should report a 404 number that is no discussion either', async () => {
+    setup({ commitMessages: ['Refs #14'], issues: { 14: new Error('gh: Not Found (HTTP 404)') } });
+    const warnSpy = vi.spyOn(console, 'warn');
+    expect(await closeReleasedIssues({ newVersion: '1.1.0' })).toEqual([14]);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('#14 is neither an issue nor a discussion of owner/repo'));
   });
 
   it('should do nothing outside a GitHub repository', async () => {

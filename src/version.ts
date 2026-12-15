@@ -1609,7 +1609,12 @@ async function closeReleasedIssuesSafely(newVersion: string, shouldClose: boolea
     return;
   }
   try {
-    await closeReleasedIssues({ newVersion });
+    const failedNumbers = await closeReleasedIssues({ newVersion });
+    if (failedNumbers.length > 0) {
+      console.warn(
+        `The ${newVersion} release is published in full; only the issues ${failedNumbers.map((issueNumber) => `#${String(issueNumber)}`).join(', ')} could not be processed (see above). Do not run the release again: finish those issues by hand.`
+      );
+    }
   } catch (error) {
     console.warn(`The ${newVersion} release is published, but closing the issues it carries failed: ${errorToString(error)}`);
   }
