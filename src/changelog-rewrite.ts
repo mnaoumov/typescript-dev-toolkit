@@ -17,9 +17,25 @@ import type { ChangelogCommitEntry } from './changelog-grouping.ts';
 
 import {
   isConventionalChangelogEntry,
+  linkTrailingIssueReferences,
   renderGroupedChangelogSection
 } from './changelog-grouping.ts';
 import { toChangelogCommitEntry } from './version.ts';
+
+/**
+ * The outcome of {@link linkChangelogReferences}.
+ */
+export interface ChangelogReferenceLinkResult {
+  /**
+   * The new `CHANGELOG.md` content, with LF line endings.
+   */
+  readonly content: string;
+
+  /**
+   * The sections whose references were linked, newest first.
+   */
+  readonly linked: readonly LinkedChangelogSection[];
+}
 
 /**
  * The outcome of {@link rewriteChangelog}.
@@ -55,6 +71,12 @@ export interface ChangelogRewriteSource {
   readonly getCommitMessages: (fromTag: null | string, toTag: string) => Promise<readonly string[]>;
 
   /**
+   * The repository's GitHub URL (`https://github.com/<owner>/<repo>`), which a bare `#n` reference of a rewritten
+   * section links to. Without it the references stay bare text.
+   */
+  readonly repositoryUrl?: null | string;
+
+  /**
    * The repository's tags.
    */
   readonly tags: readonly string[];
@@ -68,6 +90,36 @@ export interface KeptChangelogSection {
    * Why it was kept.
    */
   readonly reason: string;
+
+  /**
+   * The version its heading names.
+   */
+  readonly version: string;
+}
+
+/**
+ * A section {@link linkChangelogReferences} changed.
+ */
+export interface LinkedChangelogSection {
+  /**
+   * How many of its lines had a reference linked.
+   */
+  readonly linkedLineCount: number;
+
+  /**
+   * The section body with its references linked, without its heading.
+   */
+  readonly newBody: string;
+
+  /**
+   * The section body as it was, without its heading.
+   */
+  readonly oldBody: string;
+
+  /**
+   * The tag the version was released under, when the repository has one.
+   */
+  readonly tag: null | string;
 
   /**
    * The version its heading names.
@@ -138,9 +190,49 @@ interface MatchedBullets {
 }
 
 const BULLET_PREFIX = '- ';
+const BULLET_LINE_REG_EXP = /^\s*[-*+] /;
+const ISSUE_LINK_REG_EXP = /\[(?<label>[^\s[\]]*#\d+)\]\([^\s()]+\)/g;
 const FULL_CHANGELOG_PREFIX = '**Full Changelog**:';
 const NPM_LINK_PREFIX = '**npm**:';
 const SECTION_HEADING_PREFIX = '## ';
+
+/**
+ * Writes the issue references at the end of every bullet of every section of a `CHANGELOG.md` as links (see
+ * {@link linkTrailingIssueReferences}), whatever the section's layout, and changes nothing else. It converts the sections
+ * a release wrote before it linked its references, including those already grouped, which {@link rewriteChangelog}
+ * keeps as they are. A line that ends in anything but a list of references, and a reference already linked, stay.
+ *
+ * @param changelog - The current `CHANGELOG.md` content.
+ * @param repositoryUrl - The repository's GitHub URL (`https://github.com/<owner>/<repo>`).
+ * @param tags - The repository's tags.
+ * @returns The new content and the sections it changed.
+ */
+export function linkChangelogReferences(changelog: string, repositoryUrl: string, tags: readonly string[]): ChangelogReferenceLinkResult {
+  const lines = changelog.replaceAll('\r\n', '\n').split('\n');
+  const firstHeadingIndex = lines.findIndex((line) => line.startsWith(SECTION_HEADING_PREFIX));
+  const headerLines = firstHeadingIndex === -1 ? lines : lines.slice(0, firstHeadingIndex);
+  const sections = firstHeadingIndex === -1 ? [] : splitSections(lines.slice(firstHeadingIndex));
+  const tagSet = new Set(tags);
+  const linked: LinkedChangelogSection[] = [];
+  const outputLines = [...headerLines];
+
+  for (const section of sections) {
+    const newRawLines = section.rawLines.map((line) => BULLET_LINE_REG_EXP.test(line) ? linkTrailingIssueReferences(line, repositoryUrl) : line);
+    const linkedLineCount = newRawLines.filter((line, index) => line !== section.rawLines[index]).length;
+    outputLines.push(...newRawLines);
+    if (linkedLineCount > 0) {
+      linked.push({
+        linkedLineCount,
+        newBody: newRawLines.slice(1).join('\n').trim(),
+        oldBody: section.rawLines.slice(1).join('\n').trim(),
+        tag: toTag(section.version, tagSet),
+        version: section.version
+      });
+    }
+  }
+
+  return { content: outputLines.join('\n'), linked };
+}
 
 /**
  * Reads every non-empty section of a `CHANGELOG.md` as it now stands, which is what release notes are synced from.
@@ -199,7 +291,7 @@ export async function rewriteChangelog(changelog: string, source: ChangelogRewri
     }
 
     const oldBody = section.bodyLines.join('\n');
-    const newBody = renderGroupedChangelogSection(entries);
+    const newBody = renderGroupedChangelogSection(entries, { repositoryUrl: source.repositoryUrl ?? null });
     rewritten.push({ matchedCount, newBody, oldBody, tag, version: section.version });
     outputBlocks.push(`${section.heading}\n\n${newBody}`);
   }
@@ -316,13 +408,14 @@ function splitSections(lines: readonly string[]): ChangelogSection[] {
 
 /**
  * Reduces a line to what survives `lint:md:fix`: a published section was fixed after it was generated, which wraps
- * names in backticks and escapes brackets, and a GitHub release kept the text from before the fix.
+ * names in backticks and escapes brackets, and a GitHub release kept the text from before the fix. An issue reference
+ * written as a link reads as its label, since {@link linkChangelogReferences} links references after publishing.
  *
  * @param text - The text.
- * @returns The text without backticks, backslashes and repeated whitespace.
+ * @returns The text without issue links, backticks, backslashes and repeated whitespace.
  */
 function toComparable(text: string): string {
-  return text.replaceAll(/[`\\]/g, '').replaceAll(/\s+/g, ' ').trim();
+  return text.replaceAll(ISSUE_LINK_REG_EXP, '$<label>').replaceAll(/[`\\]/g, '').replaceAll(/\s+/g, ' ').trim();
 }
 
 function toRenderedLine(entry: ChangelogCommitEntry): string {

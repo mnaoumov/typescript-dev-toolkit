@@ -8,8 +8,11 @@ import type { ChangelogCommitEntry } from './changelog-grouping.ts';
 
 import {
   escapeLinkBrackets,
+  linkTrailingIssueReferences,
   renderGroupedChangelogSection
 } from './changelog-grouping.ts';
+
+const REPOSITORY_URL = 'https://github.com/owner/repo';
 
 function entry(text: string, overrides: Partial<ChangelogCommitEntry> = {}): ChangelogCommitEntry {
   return { detailLines: [], entry: text, hasBreakingFooter: false, references: [], ...overrides };
@@ -197,6 +200,68 @@ describe('renderGroupedChangelogSection', () => {
 
   it('should not escape the brackets of a subject the author wrote', () => {
     expect(renderGroupedChangelogSection([entry('fix: handle [x] items')])).toBe('This release has 1 fix.\n\n### Fixed\n\n- handle [x] items');
+  });
+});
+
+describe('renderGroupedChangelogSection with a repository URL', () => {
+  it('should link a bare reference to the repository\'s issue', () => {
+    expect(renderGroupedChangelogSection([entry('fix: re #10', { detailLines: ['Accept a custom date format'] })], { repositoryUrl: REPOSITORY_URL })).toBe(
+      'This release has 1 fix.\n\n### Fixed\n\n- Accept a custom date format ([#10](https://github.com/owner/repo/issues/10))'
+    );
+  });
+
+  it('should keep a cross-repository reference as its URL, and link the bare one beside it', () => {
+    expect(
+      renderGroupedChangelogSection([entry('fix: tidy the parser', { references: ['<https://github.com/other/repo/issues/1>', '#2'] })], {
+        repositoryUrl: `${REPOSITORY_URL}/`
+      })
+    ).toBe('This release has 1 fix.\n\n### Fixed\n\n- tidy the parser (<https://github.com/other/repo/issues/1>, [#2](https://github.com/owner/repo/issues/2))');
+  });
+
+  it('should link the number a squash merge appends to its subject', () => {
+    expect(renderGroupedChangelogSection([entry('feat: add a toggle (#7)')], { repositoryUrl: REPOSITORY_URL })).toBe(
+      'This release has 1 new feature.\n\n### New\n\n- add a toggle ([#7](https://github.com/owner/repo/issues/7))'
+    );
+  });
+
+  it('should leave the references bare without a repository URL', () => {
+    expect(renderGroupedChangelogSection([entry('fix: re #10', { detailLines: ['Title'] })], { repositoryUrl: null })).toBe(
+      'This release has 1 fix.\n\n### Fixed\n\n- Title (#10)'
+    );
+  });
+});
+
+describe('linkTrailingIssueReferences', () => {
+  it('should link a bare reference, write an owner/repo reference as its URL and keep a URL or a link', () => {
+    expect(
+      linkTrailingIssueReferences('- fix: x (#1, other/repo#2, <https://github.com/a/b/issues/3>, [#4](https://github.com/owner/repo/issues/4))', REPOSITORY_URL)
+    ).toBe(
+      '- fix: x ([#1](https://github.com/owner/repo/issues/1), <https://github.com/other/repo/issues/2>, <https://github.com/a/b/issues/3>, [#4](https://github.com/owner/repo/issues/4))'
+    );
+  });
+
+  it('should link every reference group at the end of the line', () => {
+    expect(linkTrailingIssueReferences('- feat: x (#7) (#8) done (#9)', REPOSITORY_URL)).toBe(
+      '- feat: x (#7) (#8) done ([#9](https://github.com/owner/repo/issues/9))'
+    );
+    expect(linkTrailingIssueReferences('- feat: x (#7) (#8)', REPOSITORY_URL)).toBe(
+      '- feat: x ([#7](https://github.com/owner/repo/issues/7)) ([#8](https://github.com/owner/repo/issues/8))'
+    );
+  });
+
+  it('should give the same line when run over its own output', () => {
+    const once = linkTrailingIssueReferences('- fix: x (#1, other/repo#2)', REPOSITORY_URL);
+    expect(linkTrailingIssueReferences(once, REPOSITORY_URL)).toBe(once);
+  });
+
+  it('should write an owner/repo reference as its URL even without a repository URL', () => {
+    expect(linkTrailingIssueReferences('- fix: x (#1, other/repo#2)', undefined)).toBe('- fix: x (#1, <https://github.com/other/repo/issues/2>)');
+  });
+
+  it('should leave a line whose trailing parenthesis is prose, or that has none', () => {
+    for (const line of ['- fix: x (see #1)', '- fix: x (#1) later', '- fix: x', '(#1)', '- fix: x (#1,#2)']) {
+      expect(linkTrailingIssueReferences(line, REPOSITORY_URL)).toBe(line);
+    }
   });
 });
 

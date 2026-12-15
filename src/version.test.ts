@@ -180,10 +180,15 @@ vi.mock('./release-notes-quality.ts', () => ({
 }));
 
 // The preflight reads git and gh state of its own; it is tested in its own module.
-vi.mock('./release-preflight.ts', () => ({
-  assertBranchNotBehindOrigin: mockAssertBranchNotBehindOrigin,
-  assertReleasePreflight: mockAssertReleasePreflight
-}));
+vi.mock('./release-preflight.ts', async (importOriginal) => {
+  const { parseGitHubRemoteSlug } = await importOriginal<typeof import('./release-preflight.ts')>();
+  return {
+    assertBranchNotBehindOrigin: mockAssertBranchNotBehindOrigin,
+    assertReleasePreflight: mockAssertReleasePreflight,
+    // A pure parser, which the changelog step uses to link the references to origin's issues.
+    parseGitHubRemoteSlug
+  };
+});
 
 // The interrupt guard registers a real SIGINT listener and reads git state of its own; it is tested in its own
 // module. Here each guard is recorded, so a case can play out a Ctrl+C by calling its `onInterrupt`.
@@ -1020,6 +1025,24 @@ describe('updateChangelog', () => {
     );
   });
 
+  it('should link the references of the generated section to the issues of a GitHub origin, in either layout', async () => {
+    for (const changelogStyle of ['grouped', 'commits'] as const) {
+      mockWriteFile.mockClear();
+      mockExistsSync.mockReturnValue(false);
+      mockExecFromRoot
+        .mockResolvedValueOnce('fix: re #12\n\nThe pad closes\0feat: add a toggle (#7)\n\nRefs owner/consumer#5\0')
+        .mockResolvedValueOnce('git@github.com:owner/repo.git');
+      await updateChangelog('1.0.0', { changelogStyle, shouldEditChangelog: false });
+      const expectedBody = changelogStyle === 'grouped'
+        ? 'This release has 1 new feature and 1 fix.\n\n'
+          + '### New\n\n- add a toggle ([#7](https://github.com/owner/repo/issues/7)) (<https://github.com/owner/consumer/issues/5>)\n\n'
+          + '### Fixed\n\n- The pad closes ([#12](https://github.com/owner/repo/issues/12))\n'
+        : '- fix: re #12\n- feat: add a toggle ([#7](https://github.com/owner/repo/issues/7)) (<https://github.com/owner/consumer/issues/5>)\n';
+      expect(mockWriteFile).toHaveBeenCalledWith('/root/CHANGELOG.md', `# CHANGELOG\n\n## 1.0.0\n\n${expectedBody}`, 'utf-8');
+    }
+    expect(mockExecFromRoot).toHaveBeenCalledWith(['git', 'config', '--get', 'remote.origin.url'], { isQuiet: true, shouldIgnoreExitCode: true });
+  });
+
   it('should autolink bare URLs in the generated bullets', async () => {
     mockExistsSync.mockReturnValue(false);
     stubPassThroughReview();
@@ -1077,6 +1100,8 @@ describe('updateChangelog', () => {
     stubPassThroughReview();
     mockExecFromRoot
       .mockResolvedValueOnce('msg\0')
+      // Origin, which no GitHub issue link is read from here
+      .mockResolvedValueOnce('')
       .mockResolvedValueOnce('1.92.0')
       .mockResolvedValueOnce('');
     await updateChangelog('1.0.0');
@@ -1104,6 +1129,8 @@ describe('updateChangelog', () => {
     mockReadFile.mockResolvedValue('# CHANGELOG\n\n## 1.0.0\n\n- Hand-written note\n');
     mockExecFromRoot
       .mockResolvedValueOnce('msg\0')
+      // Origin, which no GitHub issue link is read from here
+      .mockResolvedValueOnce('')
       .mockResolvedValueOnce('1.92.0')
       .mockResolvedValueOnce('');
     await updateChangelog('1.0.0');

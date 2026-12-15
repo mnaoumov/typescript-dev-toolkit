@@ -432,7 +432,7 @@ Fails on a reference that sends a reader to the retired `obsidian-dev-utils` pac
 ### Rewrite changelog
 
 ```bash
-npx -p @mnaoumov/typescript-dev-toolkit rewrite-changelog [--write] [--releases | --sync-releases] [--overwrite-edited-releases] [--only=<versions>] [--path=<file>]
+npx -p @mnaoumov/typescript-dev-toolkit rewrite-changelog [--write] [--link-references] [--releases | --sync-releases] [--overwrite-edited-releases] [--only=<versions>] [--path=<file>]
 ```
 
 Rewrites the published sections of `CHANGELOG.md` into the grouped layout that `npm run release` writes for a new release, so the project's history reads the same way as its next release. Run it from the repository root. Without `--write` it only reports what it would do.
@@ -440,6 +440,8 @@ Rewrites the published sections of `CHANGELOG.md` into the grouped layout that `
 - **A section is rewritten only if it is still a flat list of commit subjects.** Its bullets are matched back to the first-parent commits between its tag and the previous section's tag. That recovers the issue title an issue-closing `re #<n>` merge carries in its body, and the `BREAKING CHANGE:` footer. A bullet that no commit matches is grouped from its own text.
 - **Any other section was written or edited by a person, so it is kept as it is.** That covers prose, sub-headings and an already grouped section, so a second run changes nothing.
 - **Every heading is kept verbatim**, dates included.
+- **A rewritten section links its issue references** to the repository `origin` names on GitHub: a bare `#10` is written as `[#10](https://github.com/<owner>/<repo>/issues/10)`, because GitHub autolinks `#10` in a release body but not in a file. `/issues/<n>` reaches a pull request or a discussion too, since GitHub redirects it. Without a GitHub `origin` the references stay bare.
+- **`--link-references` links the references of every section instead, and changes nothing else.** It converts sections written before the release linked them, already grouped ones included: in each bullet that ends in a parenthesized list of references, a bare `#n` becomes a link and `owner/repo#n` becomes the issue URL. With `--releases` it edits the matching GitHub releases the same way. It needs a GitHub `origin`, and cannot be combined with `--sync-releases`.
 - **`--releases` also rewrites the GitHub release of each rewritten section.** It edits the release notes and does not re-release. A release is rewritten only if its notes, above the `**Full Changelog**` compare link, are still the section as it was, so notes edited after publishing are left alone. The compare link is kept. All the releases are read in one paginated `gh api` call.
 - **`--overwrite-edited-releases` rewrites those edited releases too**, from the changelog. Use it when the changelog was corrected after the release, for example to remove text that must not be public, so the release still carries the old text.
 - **`--only=<versions>` narrows the GitHub releases edited** to a comma-separated list, each with or without a leading `v`. It leaves the changelog handling as it is, and a version that names no section is refused before anything is written.

@@ -20,11 +20,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { RewrittenChangelogSection } from './changelog-rewrite.ts';
 
 import {
+  linkChangelogReferences,
   readPublishedChangelogSections,
   rewriteChangelog,
   rewriteReleaseNotes
 } from './changelog-rewrite.ts';
 import { classifyReleaseNotes } from './release-notes-quality.ts';
+import { parseGitHubRemoteSlug } from './release-preflight.ts';
 
 /**
  * The result of one command the `rewrite-changelog` command runs.
@@ -106,6 +108,11 @@ export interface RewriteChangelogOptions {
   readonly onlyReleases: readonly string[];
 
   /**
+   * Whether the issue references of every section are written as links, instead of the changelog being regrouped.
+   */
+  readonly shouldLinkReferences: boolean;
+
+  /**
    * Whether a GitHub release whose notes are no longer its changelog section as it was is rewritten too.
    */
   readonly shouldOverwriteEditedReleases: boolean;
@@ -139,15 +146,16 @@ type ReleaseRewriteOutcome = 'failed' | 'ok' | 'refused';
 
 const DEFAULT_CHANGELOG_PATH = 'CHANGELOG.md';
 
-const KNOWN_ARGUMENTS = ['--write', '--releases', '--sync-releases', '--overwrite-edited-releases', '--only=', '--path='];
+const KNOWN_ARGUMENTS = ['--write', '--releases', '--sync-releases', '--link-references', '--overwrite-edited-releases', '--only=', '--path='];
 
 const HELP_ARGUMENTS: ReadonlySet<string> = new Set(['--help', '-h']);
 
-const USAGE = `Usage: rewrite-changelog [--write] [--releases | --sync-releases] [--overwrite-edited-releases] [--only=<versions>] [--path=<file>]
+const USAGE = `Usage: rewrite-changelog [--write] [--link-references] [--releases | --sync-releases] [--overwrite-edited-releases] [--only=<versions>] [--path=<file>]
 
 Rewrites the published sections of a changelog into the grouped layout. Without --write it only reports.
 
   --write                       apply the changes
+  --link-references             write the issue references of every section as links instead, leaving the layout alone
   --releases                    rewrite the GitHub release notes too
   --sync-releases               set the GitHub release notes from the changelog as it stands, leaving it alone
   --overwrite-edited-releases   include releases whose notes were edited after publishing
@@ -186,7 +194,8 @@ export function createNodeRewriteChangelogDependencies(): RewriteChangelogDepend
 }
 
 /**
- * Builds the command's options from the command line: `--write` applies the changes, `--releases` adds the GitHub
+ * Builds the command's options from the command line: `--write` applies the changes, `--link-references` links the
+ * issue references of every section instead of regrouping, `--releases` adds the GitHub
  * releases to them, `--sync-releases` syncs the releases with the changelog as it stands and leaves the changelog alone,
  * `--overwrite-edited-releases` includes the releases whose notes were edited after publishing, `--only=<versions>`
  * narrows the releases edited to a comma-separated list, and `--path=<file>` names the changelog (`CHANGELOG.md` by
@@ -209,6 +218,11 @@ export function parseRewriteChangelogArguments(cliArguments: readonly string[]):
     throw new Error('rewrite-changelog: --releases and --sync-releases cannot be combined.');
   }
 
+  const shouldLinkReferences = cliArguments.includes('--link-references');
+  if (shouldLinkReferences && shouldSyncReleases) {
+    throw new Error('rewrite-changelog: --link-references and --sync-releases cannot be combined; --link-references --releases edits the releases too.');
+  }
+
   const only = cliArguments.find((argument) => argument.startsWith('--only='))?.slice('--only='.length);
   const onlyReleases = only?.split(',').map((version) => version.trim()).filter(Boolean) ?? [];
   if (only !== undefined && (onlyReleases.length === 0 || (!shouldRewriteReleases && !shouldSyncReleases))) {
@@ -219,6 +233,7 @@ export function parseRewriteChangelogArguments(cliArguments: readonly string[]):
   return {
     changelogPath: path === undefined || path === '' ? DEFAULT_CHANGELOG_PATH : path,
     onlyReleases,
+    shouldLinkReferences,
     shouldOverwriteEditedReleases: cliArguments.includes('--overwrite-edited-releases'),
     shouldRewriteReleases,
     shouldSyncReleases,
@@ -281,6 +296,38 @@ function execOrThrow(dependencies: RewriteChangelogDependencies, file: string, a
   return result.stdout;
 }
 
+async function linkReferences(
+  changelog: string,
+  tags: readonly string[],
+  repositoryUrl: null | string,
+  options: RewriteChangelogOptions,
+  dependencies: RewriteChangelogDependencies
+): Promise<number> {
+  if (repositoryUrl === null) {
+    throw new Error('rewrite-changelog: --link-references needs origin to be a GitHub repository, whose issues the references link to.');
+  }
+
+  const result = linkChangelogReferences(changelog, repositoryUrl, tags);
+  assertOnlyReleasesExist(options, readPublishedChangelogSections(changelog, tags).map((section) => section.version));
+  for (const section of result.linked) {
+    dependencies.log(`${section.version}: ${String(section.linkedLineCount)} line(s) with references linked`);
+  }
+
+  if (result.linked.length === 0) {
+    dependencies.log(`${options.changelogPath}: no bare reference left to link`);
+    return 0;
+  }
+
+  writeChangelog(result.content, options, dependencies);
+  return options.shouldRewriteReleases
+    ? (await rewriteReleases(
+      result.linked.flatMap((section) => section.tag === null ? [] : { newBody: section.newBody, oldBody: section.oldBody, tag: section.tag }),
+      options,
+      dependencies
+    ))
+    : 0;
+}
+
 /**
  * Reads the notes of every GitHub release of the repository in one paginated call, since one `gh release view` per
  * release takes minutes on a project with hundreds of them.
@@ -307,6 +354,18 @@ function readReleaseNotes(dependencies: RewriteChangelogDependencies): Map<strin
   }
 
   return notesByTag;
+}
+
+/**
+ * Reads the GitHub URL of `origin`, which a bare `#n` reference links to.
+ *
+ * @param dependencies - The outside world.
+ * @returns `https://github.com/<owner>/<repo>`, or `null` when `origin` is missing or not on GitHub.
+ */
+function readRepositoryUrl(dependencies: RewriteChangelogDependencies): null | string {
+  const result = dependencies.exec('git', ['config', '--get', 'remote.origin.url']);
+  const slug = result.exitCode === 0 ? parseGitHubRemoteSlug(result.stdout) : null;
+  return slug === null ? null : `https://github.com/${slug}`;
 }
 
 async function rewriteRelease(
@@ -397,6 +456,11 @@ async function runRewriteChangelog(options: RewriteChangelogOptions, dependencie
     return await syncReleases(changelog, tags, options, dependencies);
   }
 
+  const repositoryUrl = readRepositoryUrl(dependencies);
+  if (options.shouldLinkReferences) {
+    return await linkReferences(changelog, tags, repositoryUrl, options, dependencies);
+  }
+
   const result = await rewriteChangelog(changelog, {
     getCommitMessages: (fromTag, toTag) =>
       Promise.resolve(
@@ -404,6 +468,7 @@ async function runRewriteChangelog(options: RewriteChangelogOptions, dependencie
           .split('\0')
           .filter((message) => message.trim() !== '')
       ),
+    repositoryUrl,
     tags
   });
 
@@ -418,12 +483,7 @@ async function runRewriteChangelog(options: RewriteChangelogOptions, dependencie
     dependencies.log(`${section.version}: kept, ${section.reason}`);
   }
 
-  if (options.shouldWrite) {
-    dependencies.writeFile(options.changelogPath, result.content);
-    dependencies.log(`${options.changelogPath}: written`);
-  } else {
-    dependencies.log(`${options.changelogPath}: dry run, nothing written (pass --write to apply)`);
-  }
+  writeChangelog(result.content, options, dependencies);
 
   return options.shouldRewriteReleases
     ? (await rewriteReleases(
@@ -463,4 +523,13 @@ function toResult(result: SpawnSyncReturns<string>): RewriteChangelogCommandResu
   return result.error
     ? { exitCode: 1, stderr: result.error.message, stdout: '' }
     : { exitCode: result.status ?? 1, stderr: result.stderr, stdout: result.stdout };
+}
+
+function writeChangelog(content: string, options: RewriteChangelogOptions, dependencies: RewriteChangelogDependencies): void {
+  if (options.shouldWrite) {
+    dependencies.writeFile(options.changelogPath, content);
+    dependencies.log(`${options.changelogPath}: written`);
+  } else {
+    dependencies.log(`${options.changelogPath}: dry run, nothing written (pass --write to apply)`);
+  }
 }
