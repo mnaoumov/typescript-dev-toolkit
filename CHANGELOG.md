@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 15.1.0
+
+This release has 1 new feature. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **changelog:** write issue references as links in CHANGELOG.md
+
 ## 15.0.0
 
 This release has 1 breaking change.
