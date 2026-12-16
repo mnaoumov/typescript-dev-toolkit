@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 15.1.2
+
+This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **deps:** admit every satori 0.x minor in the optional peer range
+
 ## 15.1.1
 
 This release has 2 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
