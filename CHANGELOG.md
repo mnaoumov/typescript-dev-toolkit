@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 15.1.1
+
+This release has 2 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **deps:** admit satori 0.66 in the optional peer range
+- **release:** treat a reference to a discussion as left open, not a failure
+
 ## 15.1.0
 
 This release has 1 new feature. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
