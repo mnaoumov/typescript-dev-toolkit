@@ -1,6 +1,17 @@
 import { RuleTester } from '@typescript-eslint/rule-tester';
 import { Linter } from 'eslint';
 import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import {
+  join,
+  parse
+} from 'node:path';
+import {
   afterAll,
   describe,
   expect,
@@ -18,6 +29,25 @@ RuleTester.describe = describe;
 RuleTester.it = it;
 
 const ruleTester = new RuleTester();
+
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'prefer-noop-async-'));
+const dependentFolder = join(fixtureRoot, 'dependent');
+const independentFolder = join(fixtureRoot, 'independent');
+const malformedFolder = join(fixtureRoot, 'malformed');
+const nullFolder = join(fixtureRoot, 'null');
+const stringFieldFolder = join(fixtureRoot, 'string-field');
+for (const folder of [dependentFolder, independentFolder, malformedFolder, nullFolder, stringFieldFolder]) {
+  mkdirSync(folder, { recursive: true });
+}
+writeFileSync(join(dependentFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-lib": "^4.0.0" } }');
+writeFileSync(join(independentFolder, 'package.json'), '{ "dependencies": { "@mnaoumov/typescript-dev-toolkit": "^15.0.0" } }');
+writeFileSync(join(malformedFolder, 'package.json'), '{ not json');
+writeFileSync(join(nullFolder, 'package.json'), 'null');
+writeFileSync(join(stringFieldFolder, 'package.json'), '{ "dependencies": "@mnaoumov/typescript-lib" }');
+
+afterAll(() => {
+  rmSync(fixtureRoot, { force: true, recursive: true });
+});
 
 ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
   invalid: [
@@ -101,6 +131,20 @@ ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
       output: 'import { noopAsync } from \'@mnaoumov/typescript-lib/function\';\ninterface Promise<T> { extra: T } await noopAsync();'
     },
     {
+      code: 'await Promise.resolve();',
+      errors: [{ messageId: MESSAGE_ID }],
+      filename: join(dependentFolder, 'src', 'nested', 'file.ts'),
+      name: 'the nearest package.json above the file declares @mnaoumov/typescript-lib',
+      output: 'import { noopAsync } from \'@mnaoumov/typescript-lib/function\';\nawait noopAsync();'
+    },
+    {
+      code: 'import { noopAsync } from \'@mnaoumov/typescript-lib/function\'; await Promise.resolve();',
+      errors: [{ messageId: MESSAGE_ID }],
+      filename: join(independentFolder, 'file.ts'),
+      name: 'a visible import is reused even where package.json does not declare the package',
+      output: 'import { noopAsync } from \'@mnaoumov/typescript-lib/function\'; await noopAsync();'
+    },
+    {
       code: 'return Promise.resolve();',
       errors: [{ messageId: MESSAGE_ID }],
       name: 'Promise.resolve() as return value',
@@ -147,6 +191,37 @@ ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
     {
       code: 'const Promise = { resolve() { return 42; } }; function f() { return Promise.resolve(); }',
       name: 'Promise declared in an enclosing scope'
+    },
+    {
+      code: 'await Promise.resolve();',
+      filename: join(independentFolder, 'file.ts'),
+      name: 'a project that does not depend on @mnaoumov/typescript-lib is not reported'
+    },
+    {
+      code: 'await Promise.resolve();',
+      filename: join(independentFolder, 'other.ts'),
+      name: 'the cached answer for a folder is reused'
+    },
+    {
+      code: 'await Promise.resolve();',
+      filename: join(malformedFolder, 'file.ts'),
+      name: 'a malformed package.json declares nothing'
+    },
+    {
+      code: 'await Promise.resolve();',
+      filename: join(nullFolder, 'file.ts'),
+      name: 'a package.json that is not an object declares nothing'
+    },
+    {
+      code: 'await Promise.resolve();',
+      filename: join(stringFieldFolder, 'file.ts'),
+      name: 'a dependency field that is not an object declares nothing'
+    },
+    {
+      code: 'await Promise.resolve();',
+      // A missing folder right under the file system root: the search finds no `package.json` and stops at the root.
+      filename: join(parse(fixtureRoot).root, 'prefer-noop-async-missing', 'file.ts'),
+      name: 'no package.json up to the root declares nothing'
     }
   ]
 });
