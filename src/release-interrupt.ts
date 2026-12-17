@@ -4,18 +4,28 @@
  * Ctrl+C during a release. While the release has edited files it has not committed yet, an interrupt puts those
  * files back the way they were, so the tree is clean and the release can simply be run again. After the tag, an
  * interrupt says what is on origin and how to resume. A dry run prints the same edits as a diff and restores them the
- * same way. Re-implemented after `obsidian-plugin-dev-kit`'s
- * `src/release/interrupt.ts` (MIT).
+ * same way. A file that was already changed when the release started editing (an uncommitted `npm install` that
+ * touched `package.json`) is put back to its content then, not to `HEAD`, so the owner's edit survives and the
+ * release's does not. Re-implemented after `obsidian-plugin-dev-kit`'s `src/release/interrupt.ts` (MIT).
  */
 
 import { invokeAsyncSafely } from '@mnaoumov/typescript-lib/async';
 import { errorToString } from '@mnaoumov/typescript-lib/error';
 import {
+  mkdir,
+  mkdtemp,
   readFile,
-  rm
+  rm,
+  writeFile
 } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import {
+  dirname,
+  join
+} from 'node:path';
 import process from 'node:process';
 
+import { exec } from './exec.ts';
 import {
   execFromRoot,
   resolvePathFromRootSafe
@@ -92,7 +102,55 @@ export interface WorkingTreeChanges {
   readonly changedPaths: readonly string[];
 
   /**
+   * The content of every path in {@link WorkingTreeChanges.changedPaths} and
+   * {@link WorkingTreeChanges.untrackedPaths} at that moment, `null` where no file exists (a tracked file deleted in
+   * the working tree). {@link restoreWorkingTreeChanges} writes back an already changed path from it, and without it
+   * leaves such a path alone.
+   */
+  readonly contents?: ReadonlyMap<string, Buffer | null>;
+
+  /**
    * Untracked paths that are not ignored.
+   */
+  readonly untrackedPaths: readonly string[];
+}
+
+/**
+ * A path that was already changed when the release started editing, and whose content differs now.
+ */
+interface EditedPath {
+  /**
+   * The content now, `null` when no file exists.
+   */
+  readonly after: Buffer | null;
+
+  /**
+   * The content when the release started editing, `null` when no file existed.
+   */
+  readonly before: Buffer | null;
+
+  /**
+   * The path, relative to the project root.
+   */
+  readonly path: string;
+}
+
+/**
+ * What changed since a {@link WorkingTreeChanges} snapshot.
+ */
+interface WorkingTreeChangesSince {
+  /**
+   * Tracked paths unchanged then and changed now.
+   */
+  readonly changedPaths: readonly string[];
+
+  /**
+   * Paths already changed then whose content differs now, sorted.
+   */
+  readonly editedPaths: readonly EditedPath[];
+
+  /**
+   * Untracked paths that did not exist then.
    */
   readonly untrackedPaths: readonly string[];
 }
@@ -168,24 +226,28 @@ export function guardReleaseInterrupt(params: GuardReleaseInterruptParams): Rele
  * @returns A {@link Promise} that resolves to the {@link WorkingTreeChanges}.
  */
 export async function readWorkingTreeChanges(): Promise<WorkingTreeChanges> {
-  return {
-    changedPaths: splitNullSeparated(await execFromRoot(['git', 'diff', '--name-only', '-z', 'HEAD'], { isQuiet: true })),
-    untrackedPaths: splitNullSeparated(await execFromRoot(['git', 'ls-files', '--others', '--exclude-standard', '-z'], { isQuiet: true }))
-  };
+  const changedPaths = splitNullSeparated(await execFromRoot(['git', 'diff', '--name-only', '-z', 'HEAD'], { isQuiet: true }));
+  const untrackedPaths = splitNullSeparated(await execFromRoot(['git', 'ls-files', '--others', '--exclude-standard', '-z'], { isQuiet: true }));
+  const contents = new Map<string, Buffer | null>();
+  for (const path of [...changedPaths, ...untrackedPaths]) {
+    contents.set(path, await readFileOrNull(path));
+  }
+  return { changedPaths, contents, untrackedPaths };
 }
 
 /**
  * Renders every change made since `before` as plain diff text, without writing anything to git: a tracked path is
  * diffed against `HEAD` (`--no-optional-locks`, because even `git diff` may refresh the index), and a new untracked
- * file is shown whole, each line prefixed with `+`. A path that was already changed before is left out, for the reason
- * {@link restoreWorkingTreeChanges} leaves it alone. Re-implemented after `obsidian-plugin-dev-kit`'s dry-run diff in
+ * file is shown whole, each line prefixed with `+`. A path that was already changed before and has been edited since is
+ * diffed against its content then (`git diff --no-index` over two temporary copies), under a line saying so.
+ * Re-implemented after `obsidian-plugin-dev-kit`'s dry-run diff in
  * `src/release/release.ts` (MIT).
  *
  * @param before - The changes when the release started editing.
  * @returns A {@link Promise} that resolves to the diff text, empty when nothing changed since.
  */
 export async function renderWorkingTreeDiff(before: WorkingTreeChanges): Promise<string> {
-  const { changedPaths, untrackedPaths: newPaths } = await readWorkingTreeChangesSince(before);
+  const { changedPaths, editedPaths, untrackedPaths: newPaths } = await readWorkingTreeChangesSince(before);
   const parts: string[] = [];
 
   if (changedPaths.length > 0) {
@@ -198,20 +260,26 @@ export async function renderWorkingTreeDiff(before: WorkingTreeChanges): Promise
     parts.push([`new file ${path}`, ...lines].join('\n'));
   }
 
+  for (const { after, before: contentBefore, path } of editedPaths) {
+    parts.push(`already changed before the release, diffed against its content then: ${path}`, await diffContents(path, contentBefore, after));
+  }
+
   return parts.join('\n');
 }
 
 /**
  * Undoes every change made since `before`: a tracked path that was unchanged then is restored from `HEAD` (in the
  * index and the working tree, which also removes a staged new file), and an untracked path that did not exist then
- * is deleted. A path that was already changed before is left alone, because the release cannot tell its edit from
- * the owner's.
+ * is deleted. A path that was already changed before is written back to its content in
+ * {@link WorkingTreeChanges.contents} (deleted again when no file existed), in the working tree only, so the owner's
+ * uncommitted edit survives and the release's goes. One left unchanged since is not touched, and so is any such path
+ * when `before` carries no contents.
  *
  * @param before - The changes when the release started editing.
  * @returns A {@link Promise} that resolves to the paths it put back, sorted.
  */
 export async function restoreWorkingTreeChanges(before: WorkingTreeChanges): Promise<string[]> {
-  const { changedPaths, untrackedPaths: newPaths } = await readWorkingTreeChangesSince(before);
+  const { changedPaths, editedPaths, untrackedPaths: newPaths } = await readWorkingTreeChangesSince(before);
 
   if (changedPaths.length > 0) {
     await execFromRoot(['git', 'restore', '--source=HEAD', '--staged', '--worktree', '--', ...changedPaths], { isQuiet: true });
@@ -221,16 +289,67 @@ export async function restoreWorkingTreeChanges(before: WorkingTreeChanges): Pro
     await rm(resolvePathFromRootSafe({ path }), { force: true });
   }
 
-  return [...changedPaths, ...newPaths].sort();
+  for (const { before: contentBefore, path } of editedPaths) {
+    const fullPath = resolvePathFromRootSafe({ path });
+    if (contentBefore === null) {
+      await rm(fullPath, { force: true });
+    } else {
+      await writeFile(fullPath, contentBefore);
+    }
+  }
+
+  return [...changedPaths, ...newPaths, ...editedPaths.map(({ path }) => path)].sort();
 }
 
-async function readWorkingTreeChangesSince(before: WorkingTreeChanges): Promise<WorkingTreeChanges> {
-  const now = await readWorkingTreeChanges();
+async function diffContents(path: string, before: Buffer | null, after: Buffer | null): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'release-dry-run-'));
+  try {
+    for (const [side, content] of [['a', before], ['b', after]] as const) {
+      const copyPath = join(folder, side, path);
+      await mkdir(dirname(copyPath), { recursive: true });
+      await writeFile(copyPath, content ?? '');
+    }
+    // `--no-index` exits 1 when the files differ, which is the expected case here.
+    return await exec(['git', 'diff', '--no-index', '--no-color', '--no-prefix', '--', `a/${path}`, `b/${path}`], {
+      cwd: folder,
+      isQuiet: true,
+      shouldFailIfCalledFromOutsideRoot: false,
+      shouldIgnoreExitCode: true
+    });
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+}
+
+function isSameContent(a: Buffer | null, b: Buffer | null): boolean {
+  return a === null || b === null ? a === b : Buffer.from(a).equals(Buffer.from(b));
+}
+
+async function readFileOrNull(path: string): Promise<Buffer | null> {
+  try {
+    return await readFile(resolvePathFromRootSafe({ path }));
+  } catch {
+    return null;
+  }
+}
+
+async function readWorkingTreeChangesSince(before: WorkingTreeChanges): Promise<WorkingTreeChangesSince> {
+  const changedPaths = splitNullSeparated(await execFromRoot(['git', 'diff', '--name-only', '-z', 'HEAD'], { isQuiet: true }));
+  const untrackedPaths = splitNullSeparated(await execFromRoot(['git', 'ls-files', '--others', '--exclude-standard', '-z'], { isQuiet: true }));
   const changedBefore = new Set(before.changedPaths);
   const untrackedBefore = new Set(before.untrackedPaths);
+  const editedPaths: EditedPath[] = [];
+  for (const [path, contentBefore] of before.contents ?? []) {
+    const after = await readFileOrNull(path);
+    if (!isSameContent(contentBefore, after)) {
+      editedPaths.push({ after, before: contentBefore, path });
+    }
+  }
+  editedPaths.sort((a, b) => a.path.localeCompare(b.path));
   return {
-    changedPaths: now.changedPaths.filter((path) => !changedBefore.has(path)),
-    untrackedPaths: now.untrackedPaths.filter((path) => !untrackedBefore.has(path))
+    changedPaths: changedPaths.filter((path) => !changedBefore.has(path)),
+    editedPaths,
+    untrackedPaths: untrackedPaths.filter((path) => !untrackedBefore.has(path))
   };
 }
 
