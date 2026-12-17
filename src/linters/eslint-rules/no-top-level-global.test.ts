@@ -169,6 +169,13 @@ ruleTester.run('no-top-level-global', toRuleTesterModule(noTopLevelGlobal), {
 const DOM_REFERENCE = '/// <reference lib="dom" />\n';
 const NODE_REFERENCE = '/// <reference types="node" />\n';
 
+// A dependency declaring global block-scoped variables, as `obsidian.d.ts` declares `activeWindow` and `activeDocument`.
+const hostGlobalsFolder = join(fixtureRoot, 'node_modules', 'host-globals-fixture');
+mkdirSync(hostGlobalsFolder, { recursive: true });
+const hostGlobalsDeclarationPath = join(hostGlobalsFolder, 'index.d.ts');
+writeFileSync(hostGlobalsDeclarationPath, 'export {};\ndeclare global {\n  let hostLetFixture: number;\n  const hostConstFixture: string;\n}\n');
+const HOST_GLOBALS_REFERENCE = `/// <reference path="${hostGlobalsDeclarationPath.replaceAll('\\', '/')}" />\n`;
+
 new RuleTester({
   languageOptions: {
     parser,
@@ -189,6 +196,12 @@ new RuleTester({
       errors: errorsFor('globalThis', '__fooFixture'),
       options: OPTIONS
     },
+    {
+      // A global `let` the project declares itself is still the project's own global.
+      code: 'export {};\ndeclare global { let __fooFixture: number; }\nglobalThis.__fooFixture = 1;',
+      errors: errorsFor('globalThis', '__fooFixture'),
+      options: OPTIONS
+    },
     { code: `${DOM_REFERENCE}window.__fixture = 1;`, errors: errorsFor('window', '__fixture'), options: OPTIONS },
     { code: `${DOM_REFERENCE}(window as any).__fixture = 1;`, errors: errorsFor('window', '__fixture'), options: OPTIONS },
     { code: `${DOM_REFERENCE}window[0] = window;`, errors: errorsFor('window', '0'), options: OPTIONS },
@@ -203,6 +216,9 @@ new RuleTester({
     { code: `${DOM_REFERENCE}Object.assign(window, { open });`, options: OPTIONS },
     { code: `${NODE_REFERENCE}globalThis.process = {} as typeof process;`, options: OPTIONS },
     { code: `${NODE_REFERENCE}Reflect.deleteProperty(globalThis, 'structuredClone');`, options: OPTIONS },
-    { code: 'globalThis.parseInt = Number.parseInt;', options: OPTIONS }
+    { code: 'globalThis.parseInt = Number.parseInt;', options: OPTIONS },
+    // A dependency's global `let` / `const` is never a property of `typeof globalThis`, yet the host owns it.
+    { code: `${HOST_GLOBALS_REFERENCE}Object.assign(globalThis, { hostConstFixture: '', hostLetFixture: 1 });`, options: OPTIONS },
+    { code: `${HOST_GLOBALS_REFERENCE}${DOM_REFERENCE}(window as any).hostLetFixture = 1;`, options: OPTIONS }
   ]
 });

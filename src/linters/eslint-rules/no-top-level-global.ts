@@ -19,8 +19,10 @@
  * A property the host already owns is not reported, because overwriting or stubbing it defines nothing new
  * (`window.activeWindow`, `globalThis.app`, `window.open`). With type information, a property counts as host-owned when
  * the global object's type declares it in a default library file (`lib.dom.d.ts`) or in a dependency (`@types/node`,
- * `obsidian.d.ts`, any `declare global` under `node_modules`). A property only the project's own files declare (its own
- * `declare global` block) is still reported. Without type information every write is reported.
+ * `obsidian.d.ts`, any `declare global` under `node_modules`), or when such a file declares it as a global `let` or
+ * `const` (`obsidian.d.ts`'s `activeWindow` and `activeDocument`), which TypeScript never makes a property of
+ * `typeof globalThis`. A property only the project's own files declare (its own `declare global` block, `var` or `let`)
+ * is still reported. Without type information every write is reported.
  *
  * Apart from that, the check is syntactic. A key is checked only when it is known statically: an identifier, a string or a template
  * literal without expressions, or a `const` initialized with one of those. A global object reached through another
@@ -36,6 +38,7 @@ import type {
   Rule,
   Scope
 } from 'eslint';
+import type { Declaration } from 'typescript';
 
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { AST_NODE_TYPES } from '@typescript-eslint/utils';
@@ -50,6 +53,7 @@ import {
   join,
   resolve
 } from 'node:path';
+import { SymbolFlags } from 'typescript';
 
 import { toTSESTreeNode } from './ts-estree-node.ts';
 
@@ -199,7 +203,11 @@ export const noTopLevelGlobal: Rule.RuleModule = {
       }
       const checker = program.getTypeChecker();
       const globalObjectType = checker.getTypeAtLocation(esTreeNodeToTSNodeMap.get(globalObject));
-      const declarations = checker.getPropertyOfType(globalObjectType, key)?.declarations ?? [];
+      const declarations: Declaration[] = [...(checker.getPropertyOfType(globalObjectType, key)?.declarations ?? [])];
+      // A global `let` / `const` (`declare global { let activeWindow: Window }` in `obsidian.d.ts`) is never a property
+      // of `typeof globalThis`, so it is looked up as a name of the global scope: no location means no local binding.
+      const globalBlockScopedVariable = checker.resolveName(key, undefined, SymbolFlags.BlockScopedVariable, false);
+      declarations.push(...(globalBlockScopedVariable?.declarations ?? []));
       return declarations.some((declaration) => {
         const sourceFile = declaration.getSourceFile();
         return program.isSourceFileDefaultLibrary(sourceFile) || program.isSourceFileFromExternalLibrary(sourceFile)
