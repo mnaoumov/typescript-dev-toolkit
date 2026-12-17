@@ -2,6 +2,14 @@
 import { RuleTester } from '@typescript-eslint/rule-tester';
 import dedent from 'dedent';
 import { Linter } from 'eslint';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import {
   afterAll,
@@ -22,6 +30,19 @@ RuleTester.it = it;
 
 const ruleTester = new RuleTester();
 const IMPORT = 'import dedent from \'dedent\';\n';
+
+const fixtureRoot = mkdtempSync(join(tmpdir(), 'prefer-dedent-'));
+const dependentFolder = join(fixtureRoot, 'dependent');
+const independentFolder = join(fixtureRoot, 'independent');
+for (const folder of [dependentFolder, independentFolder]) {
+  mkdirSync(folder, { recursive: true });
+}
+writeFileSync(join(dependentFolder, 'package.json'), '{ "dependencies": { "dedent": "^1.7.2" } }');
+writeFileSync(join(independentFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-dev-toolkit": "^15.0.0" } }');
+
+afterAll(() => {
+  rmSync(fixtureRoot, { force: true, recursive: true });
+});
 
 ruleTester.run('prefer-dedent', toRuleTesterModule(preferDedent), {
   invalid: [
@@ -96,6 +117,20 @@ ruleTester.run('prefer-dedent', toRuleTesterModule(preferDedent), {
       [String.raw`const text = ['a', /* b */ 'c'].join('\n');`, 'a comment inside the call']
     ] as const).map(([code, name]) => ({ code, errors: [{ messageId: MESSAGE_ID }], name, output: null })),
     {
+      code: String.raw`const text = ['a', 'b'].join('\n');`,
+      errors: [{ messageId: MESSAGE_ID }],
+      filename: join(dependentFolder, 'src', 'nested', 'file.ts'),
+      name: 'the nearest package.json above the file declares dedent',
+      output: `${IMPORT}const text = dedent\`\n  a\n  b\n\`;`
+    },
+    {
+      code: 'import trim from \'dedent\';\nconst text = [\'a\', \'b\'].join(\'\\n\');',
+      errors: [{ messageId: MESSAGE_ID }],
+      filename: join(independentFolder, 'file.ts'),
+      name: 'a visible import is reused even where package.json does not declare dedent',
+      output: 'import trim from \'dedent\';\nconst text = trim`\n  a\n  b\n`;'
+    },
+    {
       code: String.raw`var text = ['a', 'b'].join('\n');`,
       errors: [{ messageId: MESSAGE_ID }],
       languageOptions: { parserOptions: { sourceType: 'script' } },
@@ -142,6 +177,11 @@ ruleTester.run('prefer-dedent', toRuleTesterModule(preferDedent), {
     }))
   ],
   valid: [
+    {
+      code: String.raw`const text = ['a', 'b'].join('\n');`,
+      filename: join(independentFolder, 'file.ts'),
+      name: 'a project that does not depend on dedent is not reported'
+    },
     ...[
       [String.raw`const text = [a, 'b'].join('\n');`, 'a computed element'],
       [String.raw`const text = [...lines, 'b'].join('\n');`, 'a spread element'],

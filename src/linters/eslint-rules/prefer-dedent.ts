@@ -13,6 +13,9 @@
  * whitespace that `dedent` would trim; a template literal with expressions, whose values are unknown; and comments
  * inside the call. The fix reuses a visible default import of `dedent`, or adds one under a free name.
  *
+ * A file with no such import is reported only when the nearest `package.json` declares `dedent`, because the added
+ * import would otherwise fail `import-x/no-extraneous-dependencies` in a project that does not depend on it.
+ *
  * The `ignoreInsideCallsTo` option names functions whose callback arguments are serialized and run elsewhere (an
  * Obsidian test's `evalInObsidian`), where the module's imports are not in scope. A join inside a function nested in
  * the arguments of such a call is not reported, because `dedent` cannot be used there.
@@ -28,6 +31,7 @@ import {
   getUnusedName,
   insertImport
 } from './import-fix.ts';
+import { doesDependOnPackage } from './package-dependency.ts';
 import { toTSESTreeNode } from './ts-estree-node.ts';
 
 const DEDENT_MODULE = 'dedent';
@@ -62,9 +66,14 @@ export const preferDedent: Rule.RuleModule = {
           return;
         }
 
+        const sourceCode = context.sourceCode;
+        const importedName = findVisibleImportName({ importedName: 'default', moduleName: DEDENT_MODULE, node, sourceCode });
+        if (importedName === null && !doesDependOnPackage(context.filename, DEDENT_MODULE)) {
+          return;
+        }
+
         context.report({
           fix(fixer) {
-            const sourceCode = context.sourceCode;
             if (sourceCode.getCommentsInside(node).length > 0) {
               return null;
             }
@@ -75,7 +84,7 @@ export const preferDedent: Rule.RuleModule = {
             }
 
             const fixes: Rule.Fix[] = [];
-            let name = findVisibleImportName({ importedName: 'default', moduleName: DEDENT_MODULE, node, sourceCode });
+            let name = importedName;
             if (name === null) {
               // A script cannot accept an ESM import. Leave its diagnostic for a manual edit.
               if (sourceCode.ast.sourceType !== 'module') {
