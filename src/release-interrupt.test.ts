@@ -3,6 +3,7 @@ import {
   noopAsync
 } from '@mnaoumov/typescript-lib/function';
 import dedent from 'dedent';
+import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import {
   afterEach,
@@ -25,10 +26,18 @@ import {
   restoreWorkingTreeChanges
 } from './release-interrupt.ts';
 
-const { mockExecFromRoot, mockReadFile, mockRm } = vi.hoisted(() => ({
+const { mockExec, mockExecFromRoot, mockMkdir, mockMkdtemp, mockReadFile, mockRm, mockWriteFile } = vi.hoisted(() => ({
+  mockExec: vi.fn<(command: string | string[], options: object) => Promise<string>>(),
   mockExecFromRoot: vi.fn<(command: string | string[]) => Promise<string>>(),
-  mockReadFile: vi.fn<(path: string, encoding: string) => Promise<string>>(),
-  mockRm: vi.fn<(path: string, options: object) => Promise<void>>()
+  mockMkdir: vi.fn<(path: string, options: object) => Promise<void>>(),
+  mockMkdtemp: vi.fn<(prefix: string) => Promise<string>>(),
+  mockReadFile: vi.fn<(path: string, encoding?: string) => Promise<Buffer | string>>(),
+  mockRm: vi.fn<(path: string, options: object) => Promise<void>>(),
+  mockWriteFile: vi.fn<(path: string, content: Buffer | string) => Promise<void>>()
+}));
+
+vi.mock('./exec.ts', () => ({
+  exec: mockExec
 }));
 
 vi.mock('./root.ts', () => ({
@@ -38,8 +47,11 @@ vi.mock('./root.ts', () => ({
 
 vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:fs/promises')>()),
+  mkdir: mockMkdir,
+  mkdtemp: mockMkdtemp,
   readFile: mockReadFile,
-  rm: mockRm
+  rm: mockRm,
+  writeFile: mockWriteFile
 }));
 
 interface FakeProcess {
@@ -77,6 +89,9 @@ function createFakeProcess(): FakeProcess {
 beforeEach(() => {
   vi.resetAllMocks();
   mockRm.mockResolvedValue(undefined);
+  mockWriteFile.mockResolvedValue(undefined);
+  mockMkdir.mockResolvedValue(undefined);
+  mockMkdtemp.mockResolvedValue('/tmp/release-dry-run-x');
 });
 
 describe('guardReleaseInterrupt', () => {
@@ -157,7 +172,12 @@ describe('getProcessInterruptHooks', () => {
 describe('readWorkingTreeChanges', () => {
   it('should read the changed tracked paths and the untracked ones', async () => {
     mockExecFromRoot.mockImplementation((command) => Promise.resolve(Array.isArray(command) && command[1] === 'diff' ? 'package.json\0CHANGELOG.md\0' : 'notes.txt\0'));
-    await expect(readWorkingTreeChanges()).resolves.toEqual({ changedPaths: ['package.json', 'CHANGELOG.md'], untrackedPaths: ['notes.txt'] });
+    mockReadFile.mockImplementation((path) => (path === '/root/CHANGELOG.md' ? Promise.reject(new Error('ENOENT')) : Promise.resolve(Buffer.from(path))));
+    await expect(readWorkingTreeChanges()).resolves.toEqual({
+      changedPaths: ['package.json', 'CHANGELOG.md'],
+      contents: new Map([['CHANGELOG.md', null], ['notes.txt', Buffer.from('/root/notes.txt')], ['package.json', Buffer.from('/root/package.json')]]),
+      untrackedPaths: ['notes.txt']
+    });
     expect(mockExecFromRoot).toHaveBeenCalledWith(['git', 'diff', '--name-only', '-z', 'HEAD'], { isQuiet: true });
     expect(mockExecFromRoot).toHaveBeenCalledWith(['git', 'ls-files', '--others', '--exclude-standard', '-z'], { isQuiet: true });
   });
@@ -180,6 +200,32 @@ describe('restoreWorkingTreeChanges', () => {
     expect(mockExecFromRoot).toHaveBeenCalledWith(['git', 'restore', '--source=HEAD', '--staged', '--worktree', '--', 'package.json', 'CHANGELOG.md'], { isQuiet: true });
     expect(mockRm).toHaveBeenCalledOnce();
     expect(mockRm).toHaveBeenCalledWith('/root/versions.json', { force: true });
+  });
+
+  it('should write an already changed path back to its content then, and delete one that did not exist then', async () => {
+    playTree('package.json\0own-edit.ts\0gone.ts', 'own-notes.txt');
+    const files = new Map<string, Buffer | string>([['/root/gone.ts', 'recreated'], ['/root/own-edit.ts', 'mine'], ['/root/own-notes.txt', 'notes'], ['/root/package.json', 'bumped']]);
+    mockReadFile.mockImplementation((path) => {
+      const content = files.get(path);
+      return content === undefined ? Promise.reject(new Error('ENOENT')) : Promise.resolve(Buffer.from(content));
+    });
+    const restored = await restoreWorkingTreeChanges({
+      changedPaths: ['package.json', 'own-edit.ts', 'gone.ts'],
+      contents: new Map([['gone.ts', null], ['own-edit.ts', Buffer.from('mine')], ['own-notes.txt', Buffer.from('notes')], ['package.json', Buffer.from('dirty')]]),
+      untrackedPaths: ['own-notes.txt']
+    });
+    expect(restored).toEqual(['gone.ts', 'package.json']);
+    expect(mockWriteFile).toHaveBeenCalledOnce();
+    expect(mockWriteFile).toHaveBeenCalledWith('/root/package.json', Buffer.from('dirty'));
+    expect(mockRm).toHaveBeenCalledOnce();
+    expect(mockRm).toHaveBeenCalledWith('/root/gone.ts', { force: true });
+    expect(mockExecFromRoot.mock.calls.some(([command]) => Array.isArray(command) && command[1] === 'restore')).toBe(false);
+  });
+
+  it('should leave alone an already changed path the release deleted where no file existed either', async () => {
+    playTree('gone.ts', '');
+    mockReadFile.mockRejectedValue(new Error('ENOENT'));
+    await expect(restoreWorkingTreeChanges({ changedPaths: ['gone.ts'], contents: new Map([['gone.ts', null]]), untrackedPaths: [] })).resolves.toEqual([]);
   });
 
   it('should touch nothing when nothing changed since', async () => {
@@ -220,6 +266,37 @@ describe('renderWorkingTreeDiff', () => {
     `);
     expect(mockExecFromRoot).toHaveBeenCalledWith(['git', '--no-optional-locks', 'diff', '--no-color', 'HEAD', '--', 'package.json'], { isQuiet: true });
     expect(mockReadFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('should diff an already changed path against its content then, over two temporary copies', async () => {
+    playTree('src/a.json\0gone.ts', '');
+    mockReadFile.mockImplementation((path) => (path === '/root/src/a.json' ? Promise.resolve(Buffer.from('bumped')) : Promise.reject(new Error('ENOENT'))));
+    mockExec.mockResolvedValue('diff --git a/src/a.json b/src/a.json\n-dirty\n+bumped');
+    const diff = await renderWorkingTreeDiff({
+      changedPaths: ['src/a.json', 'gone.ts'],
+      contents: new Map([['gone.ts', Buffer.from('was here')], ['src/a.json', Buffer.from('dirty')]]),
+      untrackedPaths: []
+    });
+    expect(diff).toBe(dedent`
+      already changed before the release, diffed against its content then: gone.ts
+      diff --git a/src/a.json b/src/a.json
+      -dirty
+      +bumped
+      already changed before the release, diffed against its content then: src/a.json
+      diff --git a/src/a.json b/src/a.json
+      -dirty
+      +bumped
+    `);
+    expect(mockWriteFile).toHaveBeenCalledWith(expect.stringMatching(/release-dry-run-x[\\/]b[\\/]gone\.ts$/u), '');
+    expect(mockWriteFile).toHaveBeenCalledWith(expect.stringMatching(/release-dry-run-x[\\/]a[\\/]src[\\/]a\.json$/u), Buffer.from('dirty'));
+    expect(mockExec).toHaveBeenCalledWith(['git', 'diff', '--no-index', '--no-color', '--no-prefix', '--', 'a/src/a.json', 'b/src/a.json'], {
+      cwd: '/tmp/release-dry-run-x',
+      isQuiet: true,
+      shouldFailIfCalledFromOutsideRoot: false,
+      shouldIgnoreExitCode: true
+    });
+    expect(mockRm).toHaveBeenCalledTimes(2);
+    expect(mockRm).toHaveBeenCalledWith('/tmp/release-dry-run-x', { force: true, recursive: true });
   });
 
   it('should be empty and run no diff when nothing changed since', async () => {
