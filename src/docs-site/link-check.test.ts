@@ -21,7 +21,9 @@ import type {
   LinkCheckFileSystem
 } from './link-check.ts';
 
+import { parseLinkCheckSkipEntries } from '../link-check-skip.ts';
 import {
+  applyLinkCheckSkip,
   collectBrokenExternalLinks,
   collectBrokenLinks,
   collectExternalTargets,
@@ -147,6 +149,30 @@ describe('checkLinks (internal, offline)', () => {
       { pageUrl: 'https://mnaoumov.dev/typescript-lib/api/alpha/', reason: 'missing-fragment', targetUrl: 'https://mnaoumov.dev/typescript-lib/api/bravo/#ghost' },
       { pageUrl: 'https://mnaoumov.dev/typescript-lib/api/alpha/', reason: 'missing-page', targetUrl: 'https://mnaoumov.dev/typescript-lib/api/missing/' }
     ]);
+  });
+});
+
+describe('applyLinkCheckSkip', () => {
+  const targets = new Map([
+    ['https://docs.mail.tm/', 'https://site.example/b/'],
+    ['https://example.com/a', 'https://site.example/a/'],
+    ['https://mail.tm/en/faq/', 'https://site.example/a/']
+  ]);
+
+  it('drops the URLs an exact-host or prefix entry names, keeps the rest and warns about each', () => {
+    const result = applyLinkCheckSkip(targets, parseLinkCheckSkipEntries('mail.tm,https://example.com/a,unused.example'));
+
+    expect(result.targets).toEqual(new Map([['https://docs.mail.tm/', 'https://site.example/b/']]));
+    expect(result.warnings).toEqual([
+      'WARNING: LINK_CHECK_SKIP skips https://example.com/a in https://site.example/a/ (entry https://example.com/a).',
+      'WARNING: LINK_CHECK_SKIP skips https://mail.tm/en/faq/ in https://site.example/a/ (entry mail.tm).',
+      'WARNING: LINK_CHECK_SKIP entry unused.example matched no link; remove it.',
+      'WARNING: LINK_CHECK_SKIP is set. Set it for one command only, never in .env: a lasting skip lets links go stale unnoticed.'
+    ]);
+  });
+
+  it('keeps every URL and warns about nothing without entries', () => {
+    expect(applyLinkCheckSkip(targets, [])).toEqual({ targets, warnings: [] });
   });
 });
 

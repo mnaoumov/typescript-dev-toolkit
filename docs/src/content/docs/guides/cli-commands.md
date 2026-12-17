@@ -161,7 +161,7 @@ To leave some links unchecked for one run, set `LINK_CHECK_SKIP` to a comma-sepa
 LINK_CHECK_SKIP=mail.tm,https://github.com/owner/repo/releases/tag/1.2.3 npm run lint:md
 ```
 
-Every skipped link prints a `WARNING` line naming the file, and so does an entry that skipped nothing. Set the variable on the command that needs it, never in `.env`. It is read from `.env` like every other variable, but a skip that stays there lets a link go stale with nothing to report it.
+The documentation site build reads the same variable for its external links. Every skipped link prints a `WARNING` line naming the file, and so does an entry that skipped nothing. Set the variable on the command that needs it, never in `.env`. It is read from `.env` like every other variable, but a skip that stays there lets a link go stale with nothing to report it.
 
 ### Spellcheck
 
@@ -382,7 +382,7 @@ import {
 } from '@mnaoumov/typescript-dev-toolkit/docs-site/docs-site-commands';
 ```
 
-Builds, serves or previews a package's Astro + Starlight documentation site: the guides under `docs/src/content/docs`, and an API reference generated from the package's TSDoc. The build also renders an Open Graph card per page and checks every link of the output. Each takes the same configuration the site's `astro.config.ts` passes to `defineDocsSiteConfig` (`@mnaoumov/typescript-dev-toolkit/docs-site/astro-config`). Astro, Starlight and the generator's other dependencies are optional peers, which a project installs only to build a site.
+Builds, serves or previews a package's Astro + Starlight documentation site: the guides under `docs/src/content/docs`, and an API reference generated from the package's TSDoc. The build also renders an Open Graph card per page and checks every link of the output. The external half of that check honors `LINK_CHECK_SKIP` as the Markdown lint does (see [Lint Markdown](#lint-markdown)), so `LINK_CHECK_SKIP=mail.tm npm run docs:build` builds a site linking a host your network blocks, with a `WARNING` line per skipped link. Each takes the same configuration the site's `astro.config.ts` passes to `defineDocsSiteConfig` (`@mnaoumov/typescript-dev-toolkit/docs-site/astro-config`). Astro, Starlight and the generator's other dependencies are optional peers, which a project installs only to build a site.
 
 `devDocsSite` and `previewDocsSite` pass the script's own command-line arguments on to `astro dev` and `astro preview`, so `npm run docs:preview -- --port 4399` serves on that port. Pass an array as the second argument to give Astro other arguments.
 

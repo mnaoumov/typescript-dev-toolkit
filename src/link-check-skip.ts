@@ -1,8 +1,8 @@
 /**
  * @file
  *
- * Links the markdown link check leaves unchecked for one run, named by the {@link LINK_CHECK_SKIP_ENV_VARIABLE}
- * environment variable.
+ * Links the link checks leave unchecked for one run, named by the {@link LINK_CHECK_SKIP_ENV_VARIABLE} environment
+ * variable: the markdown `linkinator` pass, and the external half of a built documentation site's check.
  *
  * Two cases need it: a host the current network cannot reach although it is up (a provider blocking it), and a
  * release whose documentation links to something only that same release pushes. Both are temporary, so the
@@ -37,6 +37,21 @@ export interface LinkCheckSkipEntry {
    * The entry as written, a host lowercased.
    */
   readonly value: string;
+}
+
+/**
+ * One link a link check would probe, with where it was found.
+ */
+export interface LinkCheckSkipLink {
+  /**
+   * Where the link was found (a file path or a page URL), as the warnings name it.
+   */
+  readonly location: string;
+
+  /**
+   * The link.
+   */
+  readonly url: string;
 }
 
 /**
@@ -82,6 +97,17 @@ export function extractUrls(text: string): string[] {
 }
 
 /**
+ * Finds the first entry that matches a URL.
+ *
+ * @param url - The URL.
+ * @param entries - The entries.
+ * @returns The matching entry, or `null` when none matches.
+ */
+export function findLinkCheckSkipEntry(url: string, entries: readonly LinkCheckSkipEntry[]): LinkCheckSkipEntry | null {
+  return entries.find((candidate) => doesLinkCheckSkipEntryMatch(url, candidate)) ?? null;
+}
+
+/**
  * Builds the warnings for a run with skip entries: one per distinct link each file loses to an entry, and one per
  * entry that matched no link at all.
  *
@@ -90,19 +116,36 @@ export function extractUrls(text: string): string[] {
  * @returns The warning lines, without a trailing newline.
  */
 export function getLinkCheckSkipWarnings(entries: readonly LinkCheckSkipEntry[], files: readonly LinkCheckSourceFile[]): string[] {
+  const links: LinkCheckSkipLink[] = [];
+  for (const file of files) {
+    for (const url of new Set(extractUrls(file.content))) {
+      links.push({ location: file.path, url });
+    }
+  }
+
+  return getLinkCheckSkipWarningsForLinks(entries, links);
+}
+
+/**
+ * Builds the warnings for a run with skip entries over links already found: one per link an entry skips, one per
+ * entry that matched no link at all, and one saying the variable is set.
+ *
+ * @param entries - The entries, as {@link parseLinkCheckSkipEntries} returned them.
+ * @param links - The links the check would probe.
+ * @returns The warning lines, without a trailing newline; none when there are no entries.
+ */
+export function getLinkCheckSkipWarningsForLinks(entries: readonly LinkCheckSkipEntry[], links: readonly LinkCheckSkipLink[]): string[] {
   const warnings: string[] = [];
   const usedEntries = new Set<LinkCheckSkipEntry>();
 
-  for (const file of files) {
-    for (const url of new Set(extractUrls(file.content))) {
-      const entry = entries.find((candidate) => doesLinkCheckSkipEntryMatch(url, candidate));
-      if (!entry) {
-        continue;
-      }
-
-      usedEntries.add(entry);
-      warnings.push(`WARNING: ${LINK_CHECK_SKIP_ENV_VARIABLE} skips ${url} in ${file.path} (entry ${entry.value}).`);
+  for (const link of links) {
+    const entry = findLinkCheckSkipEntry(link.url, entries);
+    if (!entry) {
+      continue;
     }
+
+    usedEntries.add(entry);
+    warnings.push(`WARNING: ${LINK_CHECK_SKIP_ENV_VARIABLE} skips ${link.url} in ${link.location} (entry ${entry.value}).`);
   }
 
   for (const entry of entries) {

@@ -4,7 +4,9 @@
  * Validates the links emitted by a built documentation site.
  *
  * Internal links are resolved offline against the build output; external links are validated over the network,
- * deduplicated so each unique URL is fetched at most once. See {@link ./link-check.ts} for the decision logic.
+ * deduplicated so each unique URL is fetched at most once. See {@link ./link-check.ts} for the decision logic. The
+ * `LINK_CHECK_SKIP` environment variable leaves external links out for one run, as it does for the markdown link check
+ * (see {@link ../link-check-skip.ts}); each skipped link prints a warning.
  *
  * It also fails on a GitHub alert that reached a page as a plain blockquote (see {@link ./unrendered-alerts.ts}),
  * since nothing else notices when the conversion stops.
@@ -23,7 +25,9 @@ import type {
 } from './link-check.ts';
 
 import { getBulkConcurrency } from '../bulk-concurrency.ts';
+import { readLinkCheckSkipEntries } from '../link-check-skip.ts';
 import {
+  applyLinkCheckSkip,
   collectBrokenExternalLinks,
   collectBrokenLinks,
   collectExternalTargets,
@@ -91,7 +95,12 @@ export async function assertDocsLinksResolve(options: AssertDocsLinksResolvePara
 
   const internalBrokenLinks = collectBrokenLinks(pages, createFileSystem({ allFiles, outputDirectory, pages }), options.siteBaseUrl);
 
-  const externalTargets = collectExternalTargets(pages, options.siteBaseUrl);
+  const skip = applyLinkCheckSkip(collectExternalTargets(pages, options.siteBaseUrl), readLinkCheckSkipEntries());
+  for (const warning of skip.warnings) {
+    console.warn(warning);
+  }
+
+  const externalTargets = skip.targets;
   const externalBrokenLinks = await collectBrokenExternalLinks(externalTargets, fetchUrlStatus, getBulkConcurrency(EXTERNAL_LINK_CONCURRENCY));
 
   const brokenLinks = [...internalBrokenLinks, ...externalBrokenLinks];
