@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 15.2.0
+
+This release has 1 new feature and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **release:** set the GitHub repository description from package.json after publishing
+
+### Fixed
+
+- **release:** put already changed files back to their content after a dry run
+
 ## 15.1.2
 
 This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
