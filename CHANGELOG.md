@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 15.3.0
+
+This release has 1 new feature and 1 fix.
+
+### New
+
+- **docs-site:** honor LINK_CHECK_SKIP in the built site's external link check
+
+### Fixed
+
+- **eslint:** report prefer-noop-async only where the project depends on @mnaoumov/typescript-lib
+
 ## 15.2.1
 
 This release has 1 fix.
