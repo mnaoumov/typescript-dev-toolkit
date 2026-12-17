@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 15.2.1
+
+This release has 1 fix.
+
+### Fixed
+
+- **eslint:** treat a dependency's global let and const as host-owned in no-top-level-global
+
 ## 15.2.0
 
 This release has 1 new feature and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
