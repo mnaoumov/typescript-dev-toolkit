@@ -33,6 +33,29 @@ export function doesDependOnPackage(filename: string, packageName: string): bool
 }
 
 /**
+ * Finds the packages the nearest `package.json` at or above a folder declares.
+ *
+ * @param folder - The folder to start the search from.
+ * @returns The declared package names; none when no `package.json` exists up to the root.
+ */
+function getDeclaredPackages(folder: string): ReadonlySet<string> {
+  const cached = declaredPackagesCache.get(folder);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let declaredPackages: ReadonlySet<string>;
+  const packageJsonPath = join(folder, 'package.json');
+  if (existsSync(packageJsonPath)) {
+    declaredPackages = readDeclaredPackages(packageJsonPath);
+  } else {
+    const parent = dirname(folder);
+    declaredPackages = parent === folder ? new Set() : getDeclaredPackages(parent);
+  }
+  declaredPackagesCache.set(folder, declaredPackages);
+  return declaredPackages;
+}
+
+/**
  * Reads the packages a `package.json` declares in any of its dependency fields.
  *
  * @param packageJsonPath - The path of the `package.json`.
@@ -54,27 +77,4 @@ function readDeclaredPackages(packageJsonPath: string): ReadonlySet<string> {
     const dependencies = record[field];
     return typeof dependencies === 'object' && dependencies !== null ? Object.keys(dependencies) : [];
   }));
-}
-
-/**
- * Finds the packages the nearest `package.json` at or above a folder declares.
- *
- * @param folder - The folder to start the search from.
- * @returns The declared package names; none when no `package.json` exists up to the root.
- */
-function getDeclaredPackages(folder: string): ReadonlySet<string> {
-  const cached = declaredPackagesCache.get(folder);
-  if (cached !== undefined) {
-    return cached;
-  }
-  let declaredPackages: ReadonlySet<string>;
-  const packageJsonPath = join(folder, 'package.json');
-  if (existsSync(packageJsonPath)) {
-    declaredPackages = readDeclaredPackages(packageJsonPath);
-  } else {
-    const parent = dirname(folder);
-    declaredPackages = parent === folder ? new Set() : getDeclaredPackages(parent);
-  }
-  declaredPackagesCache.set(folder, declaredPackages);
-  return declaredPackages;
 }

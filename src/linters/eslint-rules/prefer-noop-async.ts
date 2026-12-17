@@ -20,6 +20,7 @@ import type {
 } from 'eslint';
 
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+
 import {
   findVisibleImportName,
   getUnusedName,
