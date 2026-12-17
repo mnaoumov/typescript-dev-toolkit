@@ -1,4 +1,7 @@
-import { noopAsync } from '@mnaoumov/typescript-lib/function';
+import {
+  noop,
+  noopAsync
+} from '@mnaoumov/typescript-lib/function';
 import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import {
   mkdirSync,
@@ -13,6 +16,7 @@ import {
 } from 'node:path';
 import {
   afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -27,8 +31,18 @@ const HTTP_NOT_FOUND = 404;
 
 const roots: string[] = [];
 
+// The skip is read from the environment, and a developer's own .env must not reach these tests.
+vi.mock('../env-toggle.ts', () => ({
+  loadEnvFileIfExists: vi.fn()
+}));
+
+beforeEach(() => {
+  vi.stubEnv('LINK_CHECK_SKIP', undefined);
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   for (const root of roots.splice(0)) {
     rmSync(root, { force: true, recursive: true });
@@ -124,5 +138,42 @@ describe('assertDocsLinksResolve', () => {
     const root = createSite({ 'index.html': '<a href="https://example.com/slow">s</a>' });
 
     await expect(assertDocsLinksResolve({ outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).rejects.toThrow('a network failure');
+  });
+
+  it('fails on a host this machine cannot reach while LINK_CHECK_SKIP is unset', async () => {
+    fireTimersAtOnce();
+    stubFetch(new Map<string, 'throw' | number>([['https://mail.tm/', 'throw']]));
+    const root = createSite({ 'index.html': '<a href="https://mail.tm/">m</a>' });
+
+    await expect(assertDocsLinksResolve({ outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).rejects.toThrow('https://mail.tm/');
+  });
+
+  it('leaves out the links LINK_CHECK_SKIP names, never probing them, and warns about each', async () => {
+    vi.stubEnv('LINK_CHECK_SKIP', 'mail.tm,https://example.com/unreleased/');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
+    const fetchMock = stubFetch(
+      new Map<string, 'throw' | number>([
+        ['https://example.com/unreleased/1.0.0', HTTP_NOT_FOUND],
+        ['https://mail.tm/', 'throw'],
+        ['https://mail.tm/en/faq/', 'throw']
+      ])
+    );
+    const root = createSite({
+      'index.html': [
+        '<a href="https://mail.tm/">m</a>',
+        '<a href="https://mail.tm/en/faq/">f</a>',
+        '<a href="https://docs.mail.tm/">d</a>',
+        '<a href="https://example.com/unreleased/1.0.0">u</a>'
+      ].join('')
+    });
+
+    await expect(assertDocsLinksResolve({ outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('https://docs.mail.tm/', expect.anything());
+    expect(warn.mock.calls.flat()).toEqual([
+      `WARNING: LINK_CHECK_SKIP skips https://mail.tm/ in ${SITE_BASE_URL} (entry mail.tm).`,
+      `WARNING: LINK_CHECK_SKIP skips https://mail.tm/en/faq/ in ${SITE_BASE_URL} (entry mail.tm).`,
+      `WARNING: LINK_CHECK_SKIP skips https://example.com/unreleased/1.0.0 in ${SITE_BASE_URL} (entry https://example.com/unreleased/).`,
+      'WARNING: LINK_CHECK_SKIP is set. Set it for one command only, never in .env: a lasting skip lets links go stale unnoticed.'
+    ]);
   });
 });

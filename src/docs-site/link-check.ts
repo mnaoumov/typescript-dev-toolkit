@@ -22,6 +22,13 @@ import {
 } from '@mnaoumov/typescript-lib/type-guards';
 import { normalize } from 'node:path/posix';
 
+import type { LinkCheckSkipEntry } from '../link-check-skip.ts';
+
+import {
+  findLinkCheckSkipEntry,
+  getLinkCheckSkipWarningsForLinks
+} from '../link-check-skip.ts';
+
 // A quoted value may hold a raw `<` or `>` (Expressive Code's `data-code` does), so a tag ends only at a `>` outside quotes.
 const ATTRIBUTES_PATTERN = '[^"\'>]*(?:(?:"[^"]*"|\'[^\']*\')[^"\'>]*)*';
 
@@ -52,6 +59,21 @@ const HTTP_OK_STATUS = 200;
  * connection refused) where no HTTP response was received.
  */
 export const NETWORK_FAILURE_STATUS = 0;
+
+/**
+ * The result of {@link applyLinkCheckSkip}.
+ */
+export interface ApplyLinkCheckSkipResult {
+  /**
+   * The external URLs left to probe, each mapped to one referencing page URL.
+   */
+  readonly targets: Map<string, string>;
+
+  /**
+   * The warning lines to print, without a trailing newline.
+   */
+  readonly warnings: readonly string[];
+}
 
 /**
  * A single link that does not resolve.
@@ -223,6 +245,29 @@ interface PendingProbe {
   readonly index: number;
   readonly pageUrl: string;
   readonly url: string;
+}
+
+/**
+ * Drops the external URLs that a `LINK_CHECK_SKIP` entry names, so they are never probed.
+ *
+ * It applies the entries the markdown link check takes (see {@link ../link-check-skip.ts}): an entry holding `://` skips
+ * every URL starting with it, any other entry every URL to exactly that host.
+ *
+ * @param targets - The unique external URL → referencing page map from {@link collectExternalTargets}.
+ * @param entries - The entries, as `readLinkCheckSkipEntries` returned them.
+ * @returns The URLs left to probe, and a warning per skipped URL, per entry that matched nothing, and one saying the
+ *   variable is set; no warnings when there are no entries.
+ */
+export function applyLinkCheckSkip(targets: Map<string, string>, entries: readonly LinkCheckSkipEntry[]): ApplyLinkCheckSkipResult {
+  const keptTargets = new Map<string, string>();
+  for (const [url, pageUrl] of targets) {
+    if (findLinkCheckSkipEntry(url, entries) === null) {
+      keptTargets.set(url, pageUrl);
+    }
+  }
+
+  const links = Array.from(targets, ([url, pageUrl]) => ({ location: pageUrl, url }));
+  return { targets: keptTargets, warnings: getLinkCheckSkipWarningsForLinks(entries, links) };
 }
 
 /**

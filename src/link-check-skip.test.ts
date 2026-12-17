@@ -9,7 +9,9 @@ import {
 import {
   doesLinkCheckSkipEntryMatch,
   extractUrls,
+  findLinkCheckSkipEntry,
   getLinkCheckSkipWarnings,
+  getLinkCheckSkipWarningsForLinks,
   mergeLinkinatorSkipConfig,
   parseLinkCheckSkipEntries,
   readLinkCheckSkipEntries,
@@ -130,6 +132,30 @@ describe('getLinkCheckSkipWarnings', () => {
 
   it('warns about nothing without entries', () => {
     expect(getLinkCheckSkipWarnings([], [{ content: 'https://mail.tm/', path: 'README.md' }])).toEqual([]);
+  });
+});
+
+describe('getLinkCheckSkipWarningsForLinks', () => {
+  it('names the location each skipped link was found in', () => {
+    expect(getLinkCheckSkipWarningsForLinks(parseLinkCheckSkipEntries('mail.tm'), [
+      { location: 'https://site.example/a/', url: 'https://mail.tm/' },
+      { location: 'https://site.example/a/', url: 'https://example.com/' }
+    ])).toEqual([
+      'WARNING: LINK_CHECK_SKIP skips https://mail.tm/ in https://site.example/a/ (entry mail.tm).',
+      'WARNING: LINK_CHECK_SKIP is set. Set it for one command only, never in .env: a lasting skip lets links go stale unnoticed.'
+    ]);
+  });
+});
+
+describe('findLinkCheckSkipEntry', () => {
+  const entries = parseLinkCheckSkipEntries('mail.tm,https://example.com/a');
+
+  it('returns the first matching entry', () => {
+    expect(findLinkCheckSkipEntry('https://example.com/a/b', entries)).toEqual({ kind: 'prefix', value: 'https://example.com/a' });
+  });
+
+  it('returns null when no entry matches', () => {
+    expect(findLinkCheckSkipEntry('https://docs.mail.tm/', entries)).toBeNull();
   });
 });
 
