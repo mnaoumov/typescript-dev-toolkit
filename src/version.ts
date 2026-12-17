@@ -54,6 +54,7 @@ import {
   readForbiddenPatterns
 } from './forbidden-patterns.ts';
 import { gate } from './gate.ts';
+import { syncPackageJsonGitHubDescription } from './github-repo-description.ts';
 import { spellcheckContent } from './linters/cspell-content.ts';
 import {
   fixMarkdownContent,
@@ -154,7 +155,10 @@ export interface PublishGitHubReleaseOptions {
  * Options for {@link resumeRelease}: the publishing half of {@link UpdateVersionOptions}, so {@link updateVersion}
  * hands its own options over unchanged.
  */
-export type ResumeReleaseOptions = Pick<UpdateVersionOptions, 'getReleaseAssetPaths' | 'prepareGitHubRelease' | 'shouldCloseReleasedIssues' | 'shouldPublishBeforePush'>;
+export type ResumeReleaseOptions = Pick<
+  UpdateVersionOptions,
+  'getReleaseAssetPaths' | 'prepareGitHubRelease' | 'shouldCloseReleasedIssues' | 'shouldPublishBeforePush' | 'shouldSyncGitHubDescription'
+>;
 
 /**
  * Options for {@link updateChangelog}.
@@ -316,6 +320,16 @@ export interface UpdateVersionOptions {
    * @default `true`
    */
   readonly shouldRunChecks?: boolean;
+
+  /**
+   * Whether to set the `GitHub` repository description from `package.json` `description` once the release is
+   * published (`github-repo-description.ts`). A `private` package, or one with no `description`, is skipped. Skipped
+   * by a dry run and by {@link shouldRelease} `false`, and a failure is only a warning, since the release is public by
+   * then. A wrapper that sets the description from another source (an Obsidian plugin's `manifest.json`) turns it off.
+   *
+   * @default `true`
+   */
+  readonly shouldSyncGitHubDescription?: boolean;
 
   /**
    * Whether to run the pre-commit hook when creating the release commit. When `false`, `--no-verify`
@@ -886,6 +900,7 @@ export const VERSION_ARGUMENT_OPTIONS = {
   'no-changelog-editing': { type: 'boolean' },
   'no-checks': { type: 'boolean' },
   'no-commit-verification': { type: 'boolean' },
+  'no-github-description': { type: 'boolean' },
   'no-issue-closing': { type: 'boolean' },
   'no-release': { type: 'boolean' },
   'no-toolkit-check': { type: 'boolean' },
@@ -980,6 +995,7 @@ export function isPreRelease(version: string): boolean {
  * - `--no-changelog-editing` — generate the changelog without opening it for manual review.
  * - `--no-checks` — skip the clean-repo check, format, spellcheck, lint, over-exposure analysis, and tests (the build still runs).
  * - `--no-commit-verification` — pass `--no-verify` to the release commit, skipping the pre-commit hook.
+ * - `--no-github-description` — do not set the `GitHub` repository description from `package.json` once it is published.
  * - `--no-issue-closing` — do not close the issues the release carries once it is published.
  * - `--no-release` — run all local steps but skip the push and the GitHub release.
  * - `--no-toolkit-check` — do not compare the installed `@mnaoumov/*-toolkit` packages with the registry (offline hotfix only).
@@ -1088,6 +1104,7 @@ export async function resumeRelease(version: string, options: ResumeReleaseOptio
       },
       tagSha
     }));
+  await syncGitHubDescriptionAfterRelease(options.shouldSyncGitHubDescription);
 }
 /**
  * Reads one first-parent commit into the parts both changelog styles render: the line {@link toChangelogEntry}
@@ -1142,6 +1159,7 @@ export function toUpdateVersionOptions(values: VersionArgumentValues): UpdateVer
     shouldRelease: !(values['no-release'] ?? false),
     shouldResume: values.resume ?? false,
     shouldRunChecks: !(values['no-checks'] ?? false),
+    shouldSyncGitHubDescription: !(values['no-github-description'] ?? false),
     shouldVerifyCommit: !(values['no-commit-verification'] ?? false)
   };
 }
@@ -1353,6 +1371,7 @@ export async function updateVersion(versionUpdateType?: string, options: UpdateV
     });
     await progress.run('close-issues', () => closeReleasedIssuesSafely(newVersion, shouldCloseReleasedIssues));
   });
+  await syncGitHubDescriptionAfterRelease(options.shouldSyncGitHubDescription);
 }
 
 /**
@@ -1764,6 +1783,7 @@ function extractChangelogSection(changelogContent: string, version: string): str
   const bodyEndIndex = nextHeadingOffset === -1 ? lines.length : bodyStartIndex + nextHeadingOffset;
   return lines.slice(bodyStartIndex, bodyEndIndex).join('\n').trim();
 }
+
 /**
  * Derives the lowest bump a commit range may be published under, from the Conventional-Commits markers the
  * commits in it carry.
@@ -1800,7 +1820,6 @@ async function getBumpFloor(commitRange: string): Promise<BumpFloor> {
     level: toHighestBumpLevel(forcingCommits)
   };
 }
-
 /**
  * Runs `lint:md`'s and `spellcheck`'s checks over the NEW section of a composed changelog, before any of it
  * reaches the repository.
@@ -2195,6 +2214,19 @@ async function runReleaseSteps(progress: ReleaseProgress, action: () => Promise<
     throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n${progress.describeStop(false)}`, { cause: error });
   } finally {
     guard.stop();
+  }
+}
+
+/**
+ * Sets the `GitHub` repository description from `package.json` once a release is published, unless turned off.
+ * Never throws: the release is public by then, so a failure is only a warning.
+ *
+ * @param shouldSyncGitHubDescription - {@link UpdateVersionOptions.shouldSyncGitHubDescription}.
+ * @returns A {@link Promise} that resolves when the description is set, skipped or warned about.
+ */
+async function syncGitHubDescriptionAfterRelease(shouldSyncGitHubDescription = true): Promise<void> {
+  if (shouldSyncGitHubDescription) {
+    await syncPackageJsonGitHubDescription();
   }
 }
 

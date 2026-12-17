@@ -81,6 +81,7 @@ const {
   mockRestoreWorkingTreeChanges,
   mockRm,
   mockSpellcheckContent,
+  mockSyncPackageJsonGitHubDescription,
   mockWriteFile
 } = vi.hoisted(() => ({
   mockAssertBranchNotBehindOrigin: vi.fn<(params: AssertBranchNotBehindOriginParams) => Promise<void>>(),
@@ -109,6 +110,7 @@ const {
   mockRestoreWorkingTreeChanges: vi.fn<(before: WorkingTreeChanges) => Promise<string[]>>(),
   mockRm: vi.fn(),
   mockSpellcheckContent: vi.fn<() => Promise<string[]>>(),
+  mockSyncPackageJsonGitHubDescription: vi.fn(),
   mockWriteFile: vi.fn()
 }));
 
@@ -163,6 +165,11 @@ vi.mock('./linters/cspell-content.ts', () => ({
 vi.mock('./linters/markdownlint-content.ts', () => ({
   fixMarkdownContent: mockFixMarkdownContent,
   lintMarkdownContent: mockLintMarkdownContent
+}));
+
+// The description sync is tested in its own module.
+vi.mock('./github-repo-description.ts', () => ({
+  syncPackageJsonGitHubDescription: mockSyncPackageJsonGitHubDescription
 }));
 
 // The registry lookup is tested in its own module.
@@ -1780,6 +1787,7 @@ describe('parseVersionArguments', () => {
       shouldRelease: true,
       shouldResume: false,
       shouldRunChecks: true,
+      shouldSyncGitHubDescription: true,
       shouldVerifyCommit: true
     });
   });
@@ -1793,6 +1801,7 @@ describe('parseVersionArguments', () => {
       '--no-changelog-editing',
       '--no-checks',
       '--no-commit-verification',
+      '--no-github-description',
       '--no-issue-closing',
       '--no-release',
       '--no-toolkit-check',
@@ -1809,6 +1818,7 @@ describe('parseVersionArguments', () => {
       shouldRelease: false,
       shouldResume: true,
       shouldRunChecks: false,
+      shouldSyncGitHubDescription: false,
       shouldVerifyCommit: false
     });
   });
@@ -1847,6 +1857,7 @@ describe('VERSION_ARGUMENT_OPTIONS', () => {
       'no-changelog-editing',
       'no-checks',
       'no-commit-verification',
+      'no-github-description',
       'no-issue-closing',
       'no-release',
       'no-toolkit-check',
@@ -1867,6 +1878,7 @@ describe('toUpdateVersionOptions', () => {
       shouldRelease: true,
       shouldResume: false,
       shouldRunChecks: true,
+      shouldSyncGitHubDescription: true,
       shouldVerifyCommit: true
     });
   });
@@ -1879,6 +1891,7 @@ describe('toUpdateVersionOptions', () => {
       'no-changelog-editing': true,
       'no-checks': true,
       'no-commit-verification': true,
+      'no-github-description': true,
       'no-issue-closing': true,
       'no-release': true,
       'no-toolkit-check': true,
@@ -1893,6 +1906,7 @@ describe('toUpdateVersionOptions', () => {
       shouldRelease: false,
       shouldResume: true,
       shouldRunChecks: false,
+      shouldSyncGitHubDescription: false,
       shouldVerifyCommit: false
     });
   });
@@ -1967,6 +1981,34 @@ describe('updateVersion', () => {
     const prepareRelease = vi.fn().mockResolvedValue(undefined);
     await updateVersion('patch', { prepareGitHubRelease: prepareRelease });
     expect(prepareRelease).toHaveBeenCalledWith('1.0.1');
+  });
+
+  describe('the GitHub repository description', () => {
+    it('should be set from package.json once the release is published', async () => {
+      setupFullMocks();
+      await updateVersion('patch');
+      expect(mockSyncPackageJsonGitHubDescription).toHaveBeenCalledTimes(1);
+      expect(mockCloseReleasedIssues.mock.invocationCallOrder[0]).toBeLessThan(mockSyncPackageJsonGitHubDescription.mock.invocationCallOrder[0] ?? 0);
+    });
+
+    it('should not be set with --no-github-description', async () => {
+      setupFullMocks();
+      await updateVersion('patch', { shouldSyncGitHubDescription: false });
+      expect(mockSyncPackageJsonGitHubDescription).not.toHaveBeenCalled();
+    });
+
+    it('should not be set with --no-release', async () => {
+      setupFullMocks();
+      await updateVersion('patch', { shouldRelease: false });
+      expect(mockSyncPackageJsonGitHubDescription).not.toHaveBeenCalled();
+    });
+
+    it('should not be set when the release stops before publishing', async () => {
+      setupFullMocks();
+      mockAssertBranchNotBehindOrigin.mockRejectedValue(new Error('Refusing to push 1.0.1'));
+      await expect(updateVersion('patch')).rejects.toThrow('Refusing to push 1.0.1');
+      expect(mockSyncPackageJsonGitHubDescription).not.toHaveBeenCalled();
+    });
   });
 
   describe('the release preflight', () => {
@@ -2408,6 +2450,7 @@ describe('updateVersion', () => {
       expect(mockRestoreWorkingTreeChanges).toHaveBeenCalledWith(before);
       expect(mockRenderWorkingTreeDiff.mock.invocationCallOrder[0]).toBeLessThan(mockRestoreWorkingTreeChanges.mock.invocationCallOrder[0] ?? 0);
       expect(prepareRelease).not.toHaveBeenCalled();
+      expect(mockSyncPackageJsonGitHubDescription).not.toHaveBeenCalled();
       const commands = commandsRun();
       expect(commands.some((command) => /^git (?:add|commit|tag|push)\b/.test(command))).toBe(false);
       expect(commands.some((command) => command.startsWith('gh release'))).toBe(false);
@@ -2498,6 +2541,7 @@ describe('updateVersion', () => {
       expect(commands).toContain('git push origin refs/tags/1.0.1:refs/tags/1.0.1');
       expect(commands.some((command) => command.startsWith('gh release create 1.0.1'))).toBe(true);
       expect(mockCloseReleasedIssues).toHaveBeenCalledWith({ newVersion: '1.0.1' });
+      expect(mockSyncPackageJsonGitHubDescription).toHaveBeenCalledTimes(1);
       expect(mockNpmRun).not.toHaveBeenCalled();
       expect(mockEditPackageJson).not.toHaveBeenCalled();
     });
@@ -2519,9 +2563,15 @@ describe('updateVersion', () => {
 
     it('should resume the version package.json names when none is given', async () => {
       const commands = setupResumeMocks();
-      await updateVersion(undefined, { getReleaseAssetPaths: () => Promise.resolve([]), shouldCloseReleasedIssues: false, shouldResume: true });
+      await updateVersion(undefined, {
+        getReleaseAssetPaths: () => Promise.resolve([]),
+        shouldCloseReleasedIssues: false,
+        shouldResume: true,
+        shouldSyncGitHubDescription: false
+      });
       expect(commands).toContain('git push origin refs/tags/1.0.1:refs/tags/1.0.1');
       expect(mockCloseReleasedIssues).not.toHaveBeenCalled();
+      expect(mockSyncPackageJsonGitHubDescription).not.toHaveBeenCalled();
     });
 
     it('should resume an empty version when package.json has none, and refuse it', async () => {

@@ -362,6 +362,8 @@ Runs the gate, bumps the version, writes `CHANGELOG.md`, commits, tags, pushes a
 
 The changelog section it generates from the commits is grouped for readers: a one-line summary, then `### Breaking changes`, `### New`, `### Fixed`, `### Improved`, `### For developers`, `### Documentation` and `### Other changes`, sorted by each commit's Conventional-Commits type. A commit scoped `api` or `api-contract` goes under `### For developers`. Commits of type `build`, `chore`, `ci`, `refactor`, `style` and `test` are counted in the summary rather than listed, unless they are marked breaking, and so is a `deps` commit that only clears an advisory (its description names an advisory, an audit, a vulnerability, a `GHSA-` or a `CVE-` id). Identical entries are merged, an issue-closing `re #<n>` subject is replaced by the issue title on its body's first line without its `[BUG]` or `[FR]` prefix, and an issue closed by several commits is listed once, in the earliest section. `--changelog-style commits` writes the older one-bullet-per-commit list instead, and `--changelog-file <path>` replaces the generated section with prepared notes.
 
+Once the release is published, it sets the GitHub repository description from `package.json` `description` when the two differ, with your own `gh` login. A `private` package, or one with no `description`, is left alone, and `--no-github-description` turns the step off. A failure is a warning naming the `gh repo edit --description` command that fixes it, because the release is already public.
+
 ### Publish
 
 ```typescript
