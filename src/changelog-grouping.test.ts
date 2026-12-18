@@ -8,8 +8,10 @@ import type { ChangelogCommitEntry } from './changelog-grouping.ts';
 
 import {
   escapeLinkBrackets,
+  getChangelogEntryRank,
   linkTrailingIssueReferences,
-  renderGroupedChangelogSection
+  renderGroupedChangelogSection,
+  selectOutrankingEntries
 } from './changelog-grouping.ts';
 
 const REPOSITORY_URL = 'https://github.com/owner/repo';
@@ -284,5 +286,33 @@ describe('escapeLinkBrackets', () => {
 
   it('should return a title without brackets unchanged', () => {
     expect(escapeLinkBrackets('Plain title')).toBe('Plain title');
+  });
+});
+
+describe('getChangelogEntryRank', () => {
+  function rank(text: string, hasBreakingFooter = false): number {
+    return getChangelogEntryRank(entry(text, { hasBreakingFooter }));
+  }
+
+  it('should rank a breaking change above a feature, a feature above a fix and a fix above anything else', () => {
+    expect(rank('ci!: drop the old workflow')).toBe(3);
+    expect(rank('docs: rewrite', true)).toBe(3);
+    expect(rank('Plain prose', true)).toBe(3);
+    expect(rank('FEAT(settings): add an option')).toBe(2);
+    expect(rank('fix: keep the pager in place')).toBe(1);
+    expect(rank('ci(release): cut releases on CI')).toBe(0);
+    expect(rank('Plain prose')).toBe(0);
+  });
+});
+
+describe('selectOutrankingEntries', () => {
+  it('should keep only the carried entries that rank above the merge', () => {
+    const carried = [entry('ci: add the workflow'), entry('feat: link the changelog'), entry('fix: keep the pager'), entry('feat!: rename the option')];
+    expect(selectOutrankingEntries(entry('ci(release): cut releases on CI'), carried).map(({ entry: text }) => text)).toEqual([
+      'feat: link the changelog',
+      'fix: keep the pager',
+      'feat!: rename the option'
+    ]);
+    expect(selectOutrankingEntries(entry('feat: re #12'), carried).map(({ entry: text }) => text)).toEqual(['feat!: rename the option']);
   });
 });

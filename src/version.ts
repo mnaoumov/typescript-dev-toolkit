@@ -46,7 +46,8 @@ import type { PackageLockJson } from './npm.ts';
 import {
   CHANGELOG_STYLES,
   linkTrailingIssueReferences,
-  renderGroupedChangelogSection
+  renderGroupedChangelogSection,
+  selectOutrankingEntries
 } from './changelog-grouping.ts';
 import {
   findForbiddenPatternMatches,
@@ -60,6 +61,7 @@ import {
   fixMarkdownContent,
   lintMarkdownContent
 } from './linters/markdownlint-content.ts';
+import { readCarriedCommitMessages } from './merged-branch-commits.ts';
 import { parseNpmPackOutput } from './npm-pack.ts';
 import { getNpmVersionLinkLine } from './npm-release-link.ts';
 import {
@@ -1142,6 +1144,21 @@ export function toChangelogCommitEntry(commitMessage: string): ChangelogCommitEn
 }
 
 /**
+ * Lists the messages one first-parent commit puts into a generated changelog section: its own, then those of the
+ * commits it carries as a merge that {@link selectOutrankingEntries} keeps, so a `feat` or `fix` landed inside a merge
+ * of a lower-ranked type is listed under its own section rather than lost behind the merge's subject.
+ *
+ * @param message - The first-parent commit's full message.
+ * @param carriedMessages - The messages of the non-merge commits it brought in as a merge, in `git log` order.
+ * @returns The messages to render, in order.
+ */
+export function toChangelogCommitMessages(message: string, carriedMessages: readonly string[]): string[] {
+  const carried = carriedMessages.map((carriedMessage) => ({ entry: toChangelogCommitEntry(carriedMessage), message: carriedMessage }));
+  const selected = new Set(selectOutrankingEntries(toChangelogCommitEntry(message), carried.map(({ entry }) => entry)));
+  return [message, ...carried.filter(({ entry }) => selected.has(entry)).map(({ message: carriedMessage }) => carriedMessage)];
+}
+
+/**
  * Maps the values `parseArgs` reports for {@link VERSION_ARGUMENT_OPTIONS} onto {@link UpdateVersionOptions}.
  *
  * @param values - The parsed values.
@@ -1657,8 +1674,12 @@ async function composeChangelog(newVersion: string, changelogFilePath: string | 
     const lastTag = await resolveLastReleasedTag(previousChangelogLines);
     const commitRange = lastTag ? `${lastTag}..HEAD` : 'HEAD';
     const commitMessagesString = await execFromRoot(`git log ${commitRange} --format=%B --first-parent -z`, { isQuiet: true });
-    const commitMessages = commitMessagesString.split('\0').filter(Boolean);
     const repositoryUrl = await readOriginRepositoryUrl();
+    const carriedMessages = await readCarriedCommitMessages(commitRange, (gitArguments) => execFromRoot(['git', ...gitArguments], { isQuiet: true }));
+    const commitMessages = commitMessagesString
+      .split('\0')
+      .filter(Boolean)
+      .flatMap((commitMessage, index) => toChangelogCommitMessages(commitMessage, carriedMessages[index] ?? []));
 
     if (changelogStyle === 'grouped') {
       const entries = commitMessages.map((commitMessage) => toChangelogCommitEntry(commitMessage));

@@ -18,7 +18,8 @@ import type { ChangelogCommitEntry } from './changelog-grouping.ts';
 import {
   isConventionalChangelogEntry,
   linkTrailingIssueReferences,
-  renderGroupedChangelogSection
+  renderGroupedChangelogSection,
+  selectOutrankingEntries
 } from './changelog-grouping.ts';
 import { toChangelogCommitEntry } from './version.ts';
 
@@ -61,6 +62,17 @@ export interface ChangelogRewriteResult {
  * What {@link rewriteChangelog} needs from the repository.
  */
 export interface ChangelogRewriteSource {
+  /**
+   * Reads, for each commit {@link getCommitMessages} returns and in the same order, the messages of the non-merge
+   * commits it carries as a merge (empty for a commit that is not one). When given, a `feat`, `fix` or breaking
+   * commit carried by a merge of a lower-ranked type is listed after that merge's bullet, as a release generates it.
+   *
+   * @param fromTag - The tag the range starts after, or `null` for the whole history up to {@link toTag}.
+   * @param toTag - The tag the range ends at.
+   * @returns The carried messages of each commit.
+   */
+  readonly getCarriedCommitMessages?: (fromTag: null | string, toTag: string) => Promise<readonly (readonly string[])[]>;
+
   /**
    * Reads the full messages of the first-parent commits in a range, in `git log` order.
    *
@@ -184,6 +196,11 @@ interface ChangelogSection {
   readonly version: string;
 }
 
+interface FirstParentCommit {
+  readonly carriedMessages: readonly string[];
+  readonly message: string;
+}
+
 interface MatchedBullets {
   readonly entries: readonly ChangelogCommitEntry[];
   readonly matchedCount: number;
@@ -282,8 +299,8 @@ export async function rewriteChangelog(changelog: string, source: ChangelogRewri
     const previousSection = sections[index + 1];
     const previousTag = previousSection ? toTag(previousSection.version, tags) : null;
     const isRangeKnown = tag !== null && (previousSection === undefined || previousTag !== null);
-    const commitMessages = isRangeKnown ? await source.getCommitMessages(previousTag, tag) : [];
-    const { entries, matchedCount } = matchBullets(section.bodyLines, commitMessages);
+    const commits = isRangeKnown ? await readCommits(source, previousTag, tag) : [];
+    const { entries, matchedCount } = matchBullets(section.bodyLines, commits);
     if (matchedCount === 0 && entries.every((entry) => !isConventionalChangelogEntry(entry.entry))) {
       kept.push({ reason: 'no bullet matched a commit or is a Conventional Commits subject, so a person wrote it', version: section.version });
       outputBlocks.push(trimTrailingBlankLines(section.rawLines).join('\n'));
@@ -375,13 +392,14 @@ function getKeptReason(section: ChangelogSection): null | string {
   return null;
 }
 
-function matchBullets(bodyLines: readonly string[], commitMessages: readonly string[]): MatchedBullets {
-  const unused = commitMessages.map((commitMessage) => toChangelogCommitEntry(commitMessage));
+function matchBullets(bodyLines: readonly string[], commits: readonly FirstParentCommit[]): MatchedBullets {
+  const unused = commits.map((commit) => toChangelogCommitEntry(commit.message));
+  const unusedCarried = commits.map((commit) => commit.carriedMessages);
+  const bullets = bodyLines.map((line) => line.slice(BULLET_PREFIX.length).trim());
   const entries: ChangelogCommitEntry[] = [];
   let matchedCount = 0;
 
-  for (const line of bodyLines) {
-    const bullet = line.slice(BULLET_PREFIX.length).trim();
+  for (const bullet of bullets) {
     const index = findMatchingEntryIndex(unused, bullet);
     if (index === -1) {
       entries.push({ detailLines: [], entry: bullet, hasBreakingFooter: false, references: [] });
@@ -389,10 +407,23 @@ function matchBullets(bodyLines: readonly string[], commitMessages: readonly str
     }
 
     matchedCount++;
-    entries.push(...unused.splice(index, 1).map((entry) => withPublishedText(entry, bullet)));
+    const carriedEntries = unusedCarried.splice(index, 1).flat().map((message) => toChangelogCommitEntry(message));
+    entries.push(
+      ...unused.splice(index, 1).flatMap((entry) => [
+        withPublishedText(entry, bullet),
+        // A carried commit the section already lists as a bullet of its own stays where that bullet puts it.
+        ...selectOutrankingEntries(entry, carriedEntries).filter((carried) => bullets.every((other) => findMatchingEntryIndex([carried], other) === -1))
+      ])
+    );
   }
 
   return { entries, matchedCount };
+}
+
+async function readCommits(source: ChangelogRewriteSource, previousTag: null | string, tag: string): Promise<readonly FirstParentCommit[]> {
+  const messages = await source.getCommitMessages(previousTag, tag);
+  const carriedMessages = await source.getCarriedCommitMessages?.(previousTag, tag) ?? [];
+  return messages.map((message, index) => ({ carriedMessages: carriedMessages[index] ?? [], message }));
 }
 
 /**
