@@ -25,6 +25,7 @@ import {
   rewriteChangelog,
   rewriteReleaseNotes
 } from './changelog-rewrite.ts';
+import { readCarriedCommitMessages } from './merged-branch-commits.ts';
 import { classifyReleaseNotes } from './release-notes-quality.ts';
 import { parseGitHubRemoteSlug } from './release-preflight.ts';
 
@@ -462,6 +463,7 @@ async function runRewriteChangelog(options: RewriteChangelogOptions, dependencie
   }
 
   const result = await rewriteChangelog(changelog, {
+    getCarriedCommitMessages: (fromTag, toTag) => readCarriedCommitMessages(fromTag === null ? toTag : `${fromTag}..${toTag}`, (gitArguments) => Promise.resolve(execOrThrow(dependencies, 'git', gitArguments))),
     getCommitMessages: (fromTag, toTag) =>
       Promise.resolve(
         execOrThrow(dependencies, 'git', ['log', '--format=%B', '--first-parent', '-z', fromTag === null ? toTag : `${fromTag}..${toTag}`])

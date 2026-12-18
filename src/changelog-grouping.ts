@@ -114,6 +114,18 @@ const SECTIONS_BY_TYPE = new Map<string, SectionDefinition>([
   ['perf', IMPROVED_SECTION]
 ]);
 
+const BREAKING_RANK = 3;
+const FEATURE_RANK = 2;
+const FIX_RANK = 1;
+
+/**
+ * The {@link getChangelogEntryRank} of a non-breaking entry by its type. Every type not listed ranks `0`.
+ */
+const RANKS_BY_TYPE = new Map<string, number>([
+  ['feat', FEATURE_RANK],
+  ['fix', FIX_RANK]
+]);
+
 const CONVENTIONAL_ENTRY_REG_EXP = /^(?<type>[a-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?:\s+(?<description>\S.*)$/i;
 
 /**
@@ -183,6 +195,19 @@ export function escapeLinkBrackets(text: string): string {
 
   parts.push(escapeBracketsInPlainText(text.slice(lastIndex)));
   return parts.join('');
+}
+
+/**
+ * Ranks a changelog entry by what it means to a user of the release: a breaking change (a `!` marker or a
+ * `BREAKING CHANGE:` footer) `3`, a `feat` `2`, a `fix` `1`, anything else `0`. {@link selectOutrankingEntries} compares
+ * a merge with the commits it carries by this rank.
+ *
+ * @param entry - The entry.
+ * @returns The rank.
+ */
+export function getChangelogEntryRank(entry: ChangelogCommitEntry): number {
+  const groups = CONVENTIONAL_ENTRY_REG_EXP.exec(entry.entry)?.groups;
+  return entry.hasBreakingFooter || groups?.['breaking'] !== undefined ? BREAKING_RANK : RANKS_BY_TYPE.get(String(groups?.['type']).toLowerCase()) ?? 0;
 }
 
 /**
@@ -275,6 +300,21 @@ export function renderGroupedChangelogSection(entries: readonly ChangelogCommitE
   }
 
   return blocks.join('\n\n');
+}
+
+/**
+ * Picks the commits a first-parent merge carries that its own entry would hide from the changelog: a merge is read by
+ * its subject alone, so a `feat` commit landed inside a `ci:` merge, or a `fix` inside a `test:` one, used to vanish
+ * from the release notes. A carried commit is listed when its {@link getChangelogEntryRank} is above the merge's own;
+ * one the merge's subject already ranks with (a `fix` inside a `feat` merge) is taken as described by it.
+ *
+ * @param mergeEntry - The merge commit's entry.
+ * @param carriedEntries - The entries of the non-merge commits the merge brought in, in `git log` order.
+ * @returns The carried entries to list after the merge's own, in the order given.
+ */
+export function selectOutrankingEntries(mergeEntry: ChangelogCommitEntry, carriedEntries: readonly ChangelogCommitEntry[]): ChangelogCommitEntry[] {
+  const mergeRank = getChangelogEntryRank(mergeEntry);
+  return carriedEntries.filter((entry) => getChangelogEntryRank(entry) > mergeRank);
 }
 
 function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {

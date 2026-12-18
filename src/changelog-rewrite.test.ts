@@ -314,3 +314,51 @@ describe('linkChangelogReferences', () => {
     });
   });
 });
+
+describe('rewriteChangelog with the commits a merge carries', () => {
+  function carryingSource(): ChangelogRewriteSource {
+    return {
+      getCarriedCommitMessages: vi.fn(() => Promise.resolve([['ci: add the workflow\n', 'feat(settings): link the changelog\n', 'fix: keep the pager\n']])),
+      getCommitMessages: vi.fn(() => Promise.resolve(['ci(release): cut releases on CI\n', 'docs: describe the pager\n'])),
+      tags: ['1.0.0']
+    };
+  }
+
+  it('should list a feat and a fix a ci merge carries under their own sections', async () => {
+    const changelog = '# CHANGELOG\n\n## 1.0.0\n\n- ci(release): cut releases on CI\n- docs: describe the pager\n';
+    const repo = carryingSource();
+    const result = await rewriteChangelog(changelog, repo);
+    expect(repo.getCarriedCommitMessages).toHaveBeenCalledWith(null, '1.0.0');
+    expect(result.rewritten[0]?.newBody).toBe(dedent`
+      This release has 1 new feature, 1 fix and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+      ### New
+
+      - **settings:** link the changelog
+
+      ### Fixed
+
+      - keep the pager
+
+      ### Documentation
+
+      - describe the pager
+    `);
+  });
+
+  it('should not list a carried commit twice when the section already lists it as a bullet of its own', async () => {
+    const changelog = '# CHANGELOG\n\n## 1.0.0\n\n- ci(release): cut releases on CI\n- feat(settings): link the changelog\n';
+    const result = await rewriteChangelog(changelog, carryingSource());
+    expect(result.rewritten[0]?.newBody).toBe(dedent`
+      This release has 1 new feature and 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+      ### New
+
+      - **settings:** link the changelog
+
+      ### Fixed
+
+      - keep the pager
+    `);
+  });
+});

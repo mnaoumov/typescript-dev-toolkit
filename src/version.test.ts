@@ -1042,6 +1042,40 @@ describe('updateChangelog', () => {
     );
   });
 
+  it('should list a feat and a fix a lower-ranked merge carries, in either layout', async () => {
+    for (const changelogStyle of ['grouped', 'commits'] as const) {
+      mockWriteFile.mockClear();
+      mockExistsSync.mockReturnValue(false);
+      mockExecFromRoot.mockImplementation((command: string | string[]) => {
+        const text = Array.isArray(command) ? command.join(' ') : command;
+        switch (text) {
+          case 'git log --format=%B --no-merges -z b2 --not b1': {
+            return Promise.resolve('ci: add the workflow\n\0feat(settings): link the changelog\n\0');
+          }
+          case 'git log --format=%B --no-merges -z c2 --not c1': {
+            return Promise.resolve('fix: handle an empty page\n\0');
+          }
+          case 'git log --format=P%P --first-parent HEAD': {
+            return Promise.resolve('Pa1\nPb1 b2\nPc1 c2');
+          }
+          case 'git log HEAD --format=%B --first-parent -z': {
+            return Promise.resolve('docs: describe the pager\n\0ci(release): cut releases on CI\n\0feat: page through the results\n\0');
+          }
+          default: {
+            return Promise.resolve('');
+          }
+        }
+      });
+      await updateChangelog('1.0.0', { changelogStyle, shouldEditChangelog: false });
+      const expectedBody = changelogStyle === 'grouped'
+        ? 'This release has 2 new features and 1 documentation change. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.\n\n'
+          + '### New\n\n- **settings:** link the changelog\n- page through the results\n\n'
+          + '### Documentation\n\n- describe the pager\n'
+        : '- docs: describe the pager\n- ci(release): cut releases on CI\n- feat(settings): link the changelog\n- feat: page through the results\n';
+      expect(mockWriteFile).toHaveBeenCalledWith('/root/CHANGELOG.md', `# CHANGELOG\n\n## 1.0.0\n\n${expectedBody}`, 'utf-8');
+    }
+  });
+
   it('should link the references of the generated section to the issues of a GitHub origin, in either layout', async () => {
     for (const changelogStyle of ['grouped', 'commits'] as const) {
       mockWriteFile.mockClear();
@@ -1119,6 +1153,8 @@ describe('updateChangelog', () => {
       .mockResolvedValueOnce('msg\0')
       // Origin, which no GitHub issue link is read from here
       .mockResolvedValueOnce('')
+      // The parents of the commits, none of them a merge
+      .mockResolvedValueOnce('')
       .mockResolvedValueOnce('1.92.0')
       .mockResolvedValueOnce('');
     await updateChangelog('1.0.0');
@@ -1147,6 +1183,8 @@ describe('updateChangelog', () => {
     mockExecFromRoot
       .mockResolvedValueOnce('msg\0')
       // Origin, which no GitHub issue link is read from here
+      .mockResolvedValueOnce('')
+      // The parents of the commits, none of them a merge
       .mockResolvedValueOnce('')
       .mockResolvedValueOnce('1.92.0')
       .mockResolvedValueOnce('');
