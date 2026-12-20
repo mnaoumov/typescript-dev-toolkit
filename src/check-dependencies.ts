@@ -12,6 +12,11 @@
  * - **Install warnings.** Each of those folders runs `npm ci --dry-run`, which prints the warnings a real install
  *   would (blocked install scripts, overridden peer dependencies) and installs nothing. Every warning fails the check,
  *   unless a live exception covers it.
+ * - **The dry run runs nothing of the repository's own.** `npm ci` runs the root package's install lifecycle scripts
+ *   (`prepare` and the rest of {@link ROOT_INSTALL_LIFECYCLE_SCRIPTS}) even under `--dry-run`, so a folder that
+ *   defines one gets `--ignore-scripts`. That flag also empties npm's blocked install-scripts warning, so for such a
+ *   folder the blocked scripts are read from `npm install-scripts ls` instead, which reads `node_modules`: with no
+ *   `node_modules` there, that half is reported as not checked, never as a pass.
  * - **Exceptions are never silent.** An entry of {@link DEPENDENCY_CHECK_EXCEPTIONS_FILE_NAME} names one advisory id,
  *   or a piece of one warning's text, with the reason and an expiry date. An expired entry no longer covers anything,
  *   so its finding fails again, and a live entry that covers no finding fails too, so a stale one cannot linger after
@@ -50,6 +55,23 @@ const ISO_DATE_LENGTH = 10;
 const ISO_DATE_REG_EXP = /^\d{4}-\d{2}-\d{2}$/;
 const NPM_WARN_PREFIX = 'npm warn ';
 const PACKAGE_LOCK_FILE_NAME = 'package-lock.json';
+const PACKAGE_JSON_FILE_NAME = 'package.json';
+const NODE_GYP_FILE_NAME = 'binding.gyp';
+const INSTALL_SCRIPTS_BLOCKED_TEXT = 'install scripts blocked';
+
+/**
+ * The root package scripts `npm ci` runs, `--dry-run` or not (npm 12, `lib/commands/ci.js`). Only `--ignore-scripts`
+ * skips them.
+ */
+export const ROOT_INSTALL_LIFECYCLE_SCRIPTS: readonly string[] = [
+  'preinstall',
+  'install',
+  'postinstall',
+  'prepublish',
+  'preprepare',
+  'prepare',
+  'postprepare'
+];
 
 /**
  * A warning line that opens a new warning: an npm error code (`ERESOLVE ...`) or a one-line kind (`deprecated ...`).
@@ -267,6 +289,26 @@ export interface FormatDependencyCheckProblemsParams {
    * The {@link EvaluatedFindings}.
    */
   readonly evaluated: EvaluatedFindings;
+
+  /**
+   * The folders whose blocked install scripts could not be read, with the reason.
+   */
+  readonly installScriptsNotChecked?: readonly string[];
+}
+
+/**
+ * What {@link readInstallWarnings} found in one folder.
+ */
+export interface InstallWarningsReport {
+  /**
+   * Why the blocked install scripts could not be read, or `null` when they were.
+   */
+  readonly installScriptsNotCheckedReason: null | string;
+
+  /**
+   * Each warning, as {@link parseNpmWarnings} returns it, and a line for each command that failed.
+   */
+  readonly warnings: readonly string[];
 }
 
 interface AuditJson {
@@ -287,6 +329,10 @@ interface AuditVulnerabilityJson {
   readonly via?: readonly unknown[];
 }
 
+interface PackageJsonScriptsJson {
+  readonly scripts?: unknown;
+}
+
 /**
  * Runs the dependency check over every npm package of the repository and throws one error that lists every problem.
  *
@@ -305,6 +351,7 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
     : [];
 
   const couldNotCheck: string[] = [];
+  const installScriptsNotChecked: string[] = [];
   const findings: DependencyCheckFinding[] = [];
 
   for (const folder of await findPackageLockFolders(root)) {
@@ -323,15 +370,10 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
       findings.push(...report.advisories.map((advisory) => ({ advisory, folder })));
     }
 
-    const dryRunResult = await exec(['npm', 'ci', '--dry-run', '--no-audit', '--no-fund'], {
-      cwd,
-      isQuiet: true,
-      shouldIgnoreExitCode: true,
-      shouldIncludeDetails: true
-    });
-    findings.push(...parseNpmWarnings(`${dryRunResult.stdout}\n${dryRunResult.stderr}`).map((warning) => ({ folder, warning })));
-    if (dryRunResult.exitCode !== 0) {
-      findings.push({ folder, warning: `\`npm ci --dry-run\` exited with ${String(dryRunResult.exitCode)}: ${lastLine(dryRunResult.stderr)}` });
+    const installWarnings = await readInstallWarnings(cwd);
+    findings.push(...installWarnings.warnings.map((warning) => ({ folder, warning })));
+    if (installWarnings.installScriptsNotCheckedReason !== null) {
+      installScriptsNotChecked.push(`${toFolderLabel(folder)}: ${installWarnings.installScriptsNotCheckedReason}`);
     }
   }
 
@@ -341,7 +383,8 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
       exceptions,
       findings,
       today: options.today ?? new Date()
-    })
+    }),
+    installScriptsNotChecked
   });
   if (message !== '') {
     throw new Error(message);
@@ -440,7 +483,7 @@ export async function findPackageLockFolders(root: string): Promise<string[]> {
  * @returns The message.
  */
 export function formatDependencyCheckProblems(params: FormatDependencyCheckProblemsParams): string {
-  const { couldNotCheck, evaluated } = params;
+  const { couldNotCheck, evaluated, installScriptsNotChecked = [] } = params;
   const sections: string[] = [];
 
   const uncoveredAdvisories = evaluated.uncovered.filter((finding) => isAdvisoryFinding(finding));
@@ -485,6 +528,14 @@ export function formatDependencyCheckProblems(params: FormatDependencyCheckProbl
       'Could not check the advisories, so this is neither a finding nor a pass:',
       ...couldNotCheck.map((line) => `  ${line}`),
       'Run the check again once the npm audit endpoint answers.'
+    ].join('\n'));
+  }
+
+  if (installScriptsNotChecked.length > 0) {
+    sections.push([
+      'Could not check the blocked install scripts, so this is neither a finding nor a pass:',
+      ...installScriptsNotChecked.map((line) => `  ${line}`),
+      'Run `npm ci` in each folder named, then run the check again.'
     ].join('\n'));
   }
 
@@ -574,6 +625,21 @@ export function parseDependencyCheckExceptions(content: string, path: string): D
 }
 
 /**
+ * Reads the output of `npm install-scripts ls` as the one blocked install-scripts warning `npm ci` would print, each
+ * line prefixed with `install-scripts` as {@link parseNpmWarnings} returns it, so the same exceptions cover it.
+ *
+ * @param stdout - What the command printed to standard output.
+ * @returns The warning, or nothing when no install script is blocked.
+ */
+export function parseInstallScriptsList(stdout: string): string[] {
+  if (!stdout.includes(INSTALL_SCRIPTS_BLOCKED_TEXT)) {
+    return [];
+  }
+  const warningLines = stdout.split(/\r?\n/).map((line) => `${NPM_WARN_PREFIX}${INSTALL_SCRIPTS_TITLE} ${line}`.trimEnd());
+  return parseNpmWarnings(warningLines.join('\n'));
+}
+
+/**
  * Picks the warnings out of npm's output. A warning that runs over several lines (an `ERESOLVE` report, the list of
  * blocked install scripts) is one warning.
  *
@@ -604,6 +670,56 @@ export function parseNpmWarnings(output: string): string[] {
   return warnings.map((lines) => lines.join('\n'));
 }
 
+/**
+ * Reads the install warnings of one npm package folder, without running any script of its own.
+ *
+ * A folder that defines one of {@link ROOT_INSTALL_LIFECYCLE_SCRIPTS}, or holds a `binding.gyp` (which npm builds as a
+ * default `install` script), runs `npm ci --dry-run --ignore-scripts`, and its blocked install scripts are read from
+ * `npm install-scripts ls`, because `--ignore-scripts` empties that warning. Any other folder runs the plain dry run,
+ * which runs nothing of its own and reads the blocked install scripts from the lockfile.
+ *
+ * @param cwd - The folder.
+ * @returns A {@link Promise} that resolves with the {@link InstallWarningsReport}.
+ */
+export async function readInstallWarnings(cwd: string): Promise<InstallWarningsReport> {
+  const shouldIgnoreScripts = await hasRootInstallLifecycleScript(cwd);
+  const dryRunResult = await exec(['npm', 'ci', '--dry-run', '--no-audit', '--no-fund', ...(shouldIgnoreScripts ? ['--ignore-scripts'] : [])], {
+    cwd,
+    isQuiet: true,
+    shouldIgnoreExitCode: true,
+    shouldIncludeDetails: true
+  });
+  const warnings = parseNpmWarnings(`${dryRunResult.stdout}\n${dryRunResult.stderr}`);
+  if (dryRunResult.exitCode !== 0) {
+    warnings.push(`\`npm ci --dry-run\` exited with ${String(dryRunResult.exitCode)}: ${lastLine(dryRunResult.stderr)}`);
+  }
+
+  if (!shouldIgnoreScripts) {
+    return { installScriptsNotCheckedReason: null, warnings };
+  }
+
+  if (!existsSync(join(cwd, 'node_modules'))) {
+    return {
+      installScriptsNotCheckedReason: 'its package.json has an install lifecycle script, so the dry run ran with --ignore-scripts, '
+        + 'which hides blocked install scripts, and there is no node_modules for `npm install-scripts ls` to read',
+      warnings
+    };
+  }
+
+  const listResult = await exec(['npm', 'install-scripts', 'ls'], {
+    cwd,
+    isQuiet: true,
+    shouldIgnoreExitCode: true,
+    shouldIncludeDetails: true
+  });
+  if (listResult.exitCode === 0) {
+    warnings.push(...parseInstallScriptsList(listResult.stdout));
+  } else {
+    warnings.push(`\`npm install-scripts ls\` exited with ${String(listResult.exitCode)}: ${lastLine(listResult.stderr)}`);
+  }
+  return { installScriptsNotCheckedReason: null, warnings };
+}
+
 function formatFinding(finding: DependencyCheckFinding): string {
   const where = toFolderLabel(finding.folder);
   if (isAdvisoryFinding(finding)) {
@@ -611,6 +727,19 @@ function formatFinding(finding: DependencyCheckFinding): string {
     return `  ${id} [${severity}] ${packageName} in ${where}: ${title} ${url}`;
   }
   return finding.warning.split('\n').map((line, index) => index === 0 ? `  ${where}: ${line}` : `    ${line}`).join('\n');
+}
+
+async function hasRootInstallLifecycleScript(cwd: string): Promise<boolean> {
+  if (existsSync(join(cwd, NODE_GYP_FILE_NAME))) {
+    return true;
+  }
+  let scripts: unknown;
+  try {
+    scripts = (JSON.parse(await readFile(join(cwd, PACKAGE_JSON_FILE_NAME), 'utf-8')) as PackageJsonScriptsJson).scripts;
+  } catch {
+    return false;
+  }
+  return typeof scripts === 'object' && scripts !== null && ROOT_INSTALL_LIFECYCLE_SCRIPTS.some((name) => Object.hasOwn(scripts, name));
 }
 
 function isAdvisoryFinding(finding: DependencyCheckFinding): finding is DependencyCheckAdvisoryFinding {

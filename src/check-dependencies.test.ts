@@ -1,5 +1,6 @@
 import dedent from 'dedent';
 import {
+  mkdir,
   mkdtemp,
   rm,
   writeFile
@@ -27,6 +28,7 @@ import {
   formatDependencyCheckProblems,
   parseAuditReport,
   parseDependencyCheckExceptions,
+  parseInstallScriptsList,
   parseNpmWarnings
 } from './check-dependencies.ts';
 
@@ -57,6 +59,7 @@ const TODAY = new Date('2026-12-04T12:00:00Z');
 interface AnswerParams {
   readonly audit: Record<string, string>;
   readonly dryRun?: Record<string, ExecResult>;
+  readonly installScriptsList?: Record<string, ExecResult>;
 }
 
 interface ExecCwdOptions {
@@ -160,6 +163,19 @@ const DRY_RUN_WITH_PEER_OVERRIDES = dedent`
 
 const DRY_RUN_CLEAN = 'up to date in 2s';
 
+/**
+ * `npm install-scripts ls` with npm 12.2.1 in a project whose install scripts no `allowScripts` entry covers.
+ */
+const INSTALL_SCRIPTS_LIST_BLOCKED = dedent`
+  2 packages have install scripts blocked because they are not covered by allowScripts:
+    dprint@0.66.1 (postinstall: node ./install.cjs)
+    esbuild@0.28.2 (postinstall: node install.js)
+
+  Run \`npm install-scripts approve <pkg>\` to allow, or \`npm install-scripts deny <pkg>\` to deny.
+`;
+
+const INSTALL_SCRIPTS_LIST_CLEAN = 'No packages with unreviewed install scripts.';
+
 function result(stdout: string, exitCode = 0, stderr = ''): ExecResult {
   return {
     exitCode,
@@ -242,6 +258,23 @@ describe('parseNpmWarnings', () => {
 
   it('should find nothing in a clean install', () => {
     expect(parseNpmWarnings(DRY_RUN_CLEAN)).toEqual([]);
+  });
+});
+
+describe('parseInstallScriptsList', () => {
+  it('should read the blocked install scripts as the one install-scripts warning npm ci prints', () => {
+    expect(parseInstallScriptsList(INSTALL_SCRIPTS_LIST_BLOCKED)).toEqual([
+      dedent`
+        install-scripts 2 packages have install scripts blocked because they are not covered by allowScripts:
+        install-scripts   dprint@0.66.1 (postinstall: node ./install.cjs)
+        install-scripts   esbuild@0.28.2 (postinstall: node install.js)
+        install-scripts Run \`npm install-scripts approve <pkg>\` to allow, or \`npm install-scripts deny <pkg>\` to deny.
+      `
+    ]);
+  });
+
+  it('should find nothing when no install script is blocked', () => {
+    expect(parseInstallScriptsList(INSTALL_SCRIPTS_LIST_CLEAN)).toEqual([]);
   });
 });
 
@@ -430,7 +463,13 @@ describe('assertCleanDependencies', () => {
   function answer(params: AnswerParams): void {
     mockExec.mockImplementation((command, options) => {
       const folder = options.cwd === root ? '.' : 'nested';
-      return Promise.resolve(command[1] === 'audit' ? result(params.audit[folder] ?? AUDIT_CLEAN, 0) : params.dryRun?.[folder] ?? result(DRY_RUN_CLEAN));
+      if (command[1] === 'audit') {
+        return Promise.resolve(result(params.audit[folder] ?? AUDIT_CLEAN, 0));
+      }
+      if (command[1] === 'install-scripts') {
+        return Promise.resolve(params.installScriptsList?.[folder] ?? result(INSTALL_SCRIPTS_LIST_CLEAN));
+      }
+      return Promise.resolve(params.dryRun?.[folder] ?? result(DRY_RUN_CLEAN));
     });
   }
 
@@ -519,6 +558,68 @@ describe('assertCleanDependencies', () => {
   it('should default the date to today', async () => {
     answer({ audit: {} });
     await expect(assertCleanDependencies()).resolves.toBeUndefined();
+  });
+
+  it('should run the dry run with --ignore-scripts where the package has a prepare script, and read the blocked install scripts from npm install-scripts ls', async () => {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'x', prepare: 'husky' } }));
+    await mkdir(join(root, 'node_modules'));
+    answer({ audit: {}, installScriptsList: { '.': result(INSTALL_SCRIPTS_LIST_BLOCKED) } });
+    await expect(assertCleanDependencies({ today: TODAY })).rejects.toThrow(/npm warns 1 time\(s\) during install:\n {2}the root package: install-scripts 2 packages have[^\n]*\n {4}install-scripts {3}dprint/);
+    expect(mockExec.mock.calls.map(([command, options]) => `${command.join(' ')} @ ${options.cwd}`)).toEqual([
+      `npm audit --json @ ${root}`,
+      `npm ci --dry-run --no-audit --no-fund --ignore-scripts @ ${root}`,
+      `npm install-scripts ls @ ${root}`,
+      `npm audit --json @ ${join(root, 'nested')}`,
+      `npm ci --dry-run --no-audit --no-fund @ ${join(root, 'nested')}`
+    ]);
+  });
+
+  it('should let the same warning exception cover the blocked install scripts read either way', async () => {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { postinstall: 'x' } }));
+    await mkdir(join(root, 'node_modules'));
+    answer({ audit: {}, dryRun: { nested: result('', 0, DRY_RUN_WITH_WARNINGS) }, installScriptsList: { '.': result(INSTALL_SCRIPTS_LIST_BLOCKED) } });
+    await writeFile(
+      join(root, DEPENDENCY_CHECK_EXCEPTIONS_FILE_NAME),
+      JSON.stringify([{ expires: '2027-01-31', reason: 'Prebuilt binaries', warning: 'esbuild@0.28.2 (postinstall: node install.js)' }])
+    );
+    await expect(assertCleanDependencies({ today: TODAY })).resolves.toBeUndefined();
+  });
+
+  it('should treat a binding.gyp as an install script of its own', async () => {
+    await writeFile(join(root, 'binding.gyp'), '{}');
+    await mkdir(join(root, 'node_modules'));
+    answer({ audit: {} });
+    await expect(assertCleanDependencies({ today: TODAY })).resolves.toBeUndefined();
+    expect(mockExec).toHaveBeenCalledWith(['npm', 'install-scripts', 'ls'], expect.objectContaining({ cwd: root }));
+  });
+
+  it('should keep the plain dry run for a package.json with no install script, with no scripts, or unreadable', async () => {
+    for (const content of [JSON.stringify({ scripts: { build: 'x' } }), JSON.stringify({ scripts: 'prepare' }), '{}', 'not json']) {
+      mockExec.mockClear();
+      await writeFile(join(root, 'package.json'), content);
+      answer({ audit: {} });
+      await expect(assertCleanDependencies({ today: TODAY })).resolves.toBeUndefined();
+      expect(mockExec).toHaveBeenCalledWith(['npm', 'ci', '--dry-run', '--no-audit', '--no-fund'], expect.objectContaining({ cwd: root }));
+      expect(mockExec).not.toHaveBeenCalledWith(['npm', 'install-scripts', 'ls'], expect.anything());
+    }
+  });
+
+  it('should report the blocked install scripts as not checked when such a package has no node_modules', async () => {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { prepare: 'husky' } }));
+    answer({ audit: {} });
+    await expect(assertCleanDependencies({ today: TODAY })).rejects.toThrow(
+      /^Could not check the blocked install scripts, so this is neither a finding nor a pass:\n {2}the root package: its package\.json has an install lifecycle script[^\n]*\nRun `npm ci` in each folder named/
+    );
+    expect(mockExec).not.toHaveBeenCalledWith(['npm', 'install-scripts', 'ls'], expect.anything());
+  });
+
+  it('should fail when npm install-scripts ls itself fails', async () => {
+    await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { prepare: 'husky' } }));
+    await mkdir(join(root, 'node_modules'));
+    answer({ audit: {}, installScriptsList: { '.': result('', 1, 'npm error Unknown command: "install-scripts"') } });
+    await expect(assertCleanDependencies({ today: TODAY })).rejects.toThrow(
+      'the root package: `npm install-scripts ls` exited with 1: npm error Unknown command: "install-scripts"'
+    );
   });
 
   it('should check every nested package of a repository with no package.json at its top', async () => {
