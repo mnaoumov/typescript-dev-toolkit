@@ -179,8 +179,24 @@ describe('lint', () => {
       expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('https://img.shields.io/npm/v/@mnaoumov/typescript-lib (status 0)'));
     });
 
+    // GitHub throttles unauthenticated page fetches from CI runner addresses with a 403; a rerun minutes later passed.
+    it.each([
+      ['403', '[403] https://github.com/mnaoumov/obsidian-permanent-links\n[403] https://github.com/mnaoumov/'],
+      ['429', '[429] https://github.com/mnaoumov/obsidian-permanent-links']
+    ])('only warns when every broken link is a github.com page answering %s', async (status, stderr) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+      failWith(stderr);
+      await lint();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`https://github.com/mnaoumov/obsidian-permanent-links (status ${status})`));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('refused or throttled'));
+    });
+
     it.each([
       ['a badge with a real 404', '[404] https://img.shields.io/npm/v/nope'],
+      ['a github.com page with a real 404', '[404] https://github.com/mnaoumov/no-such-repository'],
+      ['another host answering 403', '[403] https://example.com/'],
+      ['a github.com 403 beside another broken link', '[403] https://github.com/mnaoumov/\n[404] https://example.com/'],
+      ['a badge answering 403', '[403] https://img.shields.io/x'],
       ['another host that got no answer', '[0] https://dead.example/'],
       ['a badge beside another broken link', '[0] https://img.shields.io/x\n[404] https://example.com/'],
       ['no broken link printed', 'Error: something crashed'],

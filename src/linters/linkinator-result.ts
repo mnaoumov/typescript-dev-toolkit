@@ -1,7 +1,7 @@
 /**
  * @file
  *
- * Decides whether a failed `linkinator` run failed only on badge links whose host did not answer.
+ * Decides whether a failed `linkinator` run failed only on links whose status says nothing about the link itself.
  */
 
 import { stripVTControlCharacters } from 'node:util';
@@ -11,11 +11,28 @@ import type { ExecResult } from '../exec.ts';
 /**
  * The hosts whose links are badge images rendered by a third-party service.
  *
- * A badge URL is generated from a template, so a host that does not answer at all (status `0`: a timeout, a reset,
- * a DNS failure) says nothing about whether the link is right. A badge with a wrong path still gets a real answer
- * (a `404`), which stays an error.
+ * @deprecated Use {@link TOLERATED_STATUSES_BY_HOST}, which holds these hosts with status `0`. Removed in the next major.
  */
 export const BADGE_HOSTS: ReadonlySet<string> = new Set(['img.shields.io']);
+
+/**
+ * The status `linkinator` reports for a request that got no answer.
+ */
+const NO_ANSWER_STATUS = '0';
+
+/**
+ * The statuses that, on a given host, say nothing about whether the link is right, so a run failing only on them warns.
+ *
+ * - `img.shields.io` → `0`: a badge URL is generated from a template, so a host that does not answer at all (a timeout,
+ *   a reset, a DNS failure) says nothing about the link. A badge with a wrong path still gets a real `404`.
+ * - `github.com` → `403`, `429`: GitHub throttles unauthenticated page fetches from CI runner addresses with a `403`
+ *   (a rerun of the same commit minutes later passes), and with a `429`. A missing repository or page answers `404`,
+ *   which stays an error, as a private one does to an unauthenticated request.
+ */
+export const TOLERATED_STATUSES_BY_HOST: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['github.com', new Set(['403', '429'])],
+  ['img.shields.io', new Set([NO_ANSWER_STATUS])]
+]);
 
 /**
  * A broken link `linkinator` reported.
@@ -36,11 +53,6 @@ export interface LinkinatorBrokenLink {
  * `linkinator` exits with this code when it finished and found a broken link.
  */
 const LINKINATOR_BROKEN_LINKS_EXIT_CODE = 1;
-
-/**
- * The status `linkinator` reports for a request that got no answer.
- */
-const NO_ANSWER_STATUS = '0';
 
 /**
  * A broken link line: `[404] https://example.com/` while streaming, or the same indented in the summary.
@@ -72,16 +84,32 @@ export function getLinkinatorBrokenLinks(stderr: string): LinkinatorBrokenLink[]
 }
 
 /**
+ * Returns the tolerated links that are the ONLY cause of a failed `linkinator` run.
+ *
+ * Such a run failed only on statuses {@link TOLERATED_STATUSES_BY_HOST} lists for their host, so the caller warns
+ * instead of failing. Any other broken link, a run that did not finish (another exit code or a signal), or a failure
+ * that printed no broken link, returns `null`, and the run stays a failure.
+ *
+ * @param result - The result of the run.
+ * @returns The tolerated links, or `null` when the run's failure is not only those.
+ */
+export function getToleratedLinksOnlyFailure(result: ExecResult): LinkinatorBrokenLink[] | null {
+  return getLinksOnlyFailure(result, isToleratedLink);
+}
+
+/**
  * Returns the badge links that are the ONLY cause of a failed `linkinator` run.
  *
- * Such a run failed only because a badge host did not answer, so the caller warns instead of failing. Any other broken
- * link, a run that did not finish (another exit code or a signal), or a failure that printed no broken link, returns
- * `null`, and the run stays a failure.
- *
+ * @deprecated Use {@link getToleratedLinksOnlyFailure}, which also tolerates GitHub's throttling. Removed in the next
+ * major.
  * @param result - The result of the run.
  * @returns The unanswered badge links, or `null` when the run's failure is not only those.
  */
 export function getUnansweredBadgeLinksOnlyFailure(result: ExecResult): LinkinatorBrokenLink[] | null {
+  return getLinksOnlyFailure(result, (link) => link.status === NO_ANSWER_STATUS && isToleratedLink(link));
+}
+
+function getLinksOnlyFailure(result: ExecResult, isTolerated: (link: LinkinatorBrokenLink) => boolean): LinkinatorBrokenLink[] | null {
   if (result.exitCode !== LINKINATOR_BROKEN_LINKS_EXIT_CODE || result.exitSignal !== null) {
     return null;
   }
@@ -89,9 +117,9 @@ export function getUnansweredBadgeLinksOnlyFailure(result: ExecResult): Linkinat
   if (brokenLinks.length === 0) {
     return null;
   }
-  return brokenLinks.every((link) => isUnansweredBadgeLink(link)) ? brokenLinks : null;
+  return brokenLinks.every((link) => isTolerated(link)) ? brokenLinks : null;
 }
 
-function isUnansweredBadgeLink(link: LinkinatorBrokenLink): boolean {
-  return link.status === NO_ANSWER_STATUS && URL.canParse(link.url) && BADGE_HOSTS.has(new URL(link.url).hostname);
+function isToleratedLink(link: LinkinatorBrokenLink): boolean {
+  return URL.canParse(link.url) && (TOLERATED_STATUSES_BY_HOST.get(new URL(link.url).hostname)?.has(link.status) ?? false);
 }

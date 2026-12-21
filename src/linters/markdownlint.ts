@@ -40,7 +40,7 @@ import {
   getRootFolder,
   resolvePathFromRootSafe
 } from '../root.ts';
-import { getUnansweredBadgeLinksOnlyFailure } from './linkinator-result.ts';
+import { getToleratedLinksOnlyFailure } from './linkinator-result.ts';
 import {
   checkIsInNodeModules,
   NODE_MODULES_IGNORE_GLOB
@@ -257,13 +257,14 @@ async function runLinkinator(linkCheckFiles: string[], skipConfigFolder: null | 
   if (result.exitCode === 0) {
     return;
   }
-  const unansweredBadgeLinks = getUnansweredBadgeLinksOnlyFailure(result);
-  if (unansweredBadgeLinks === null) {
+  const toleratedLinks = getToleratedLinksOnlyFailure(result);
+  if (toleratedLinks === null) {
     const exitDescription = result.exitSignal === null ? `exit code ${String(result.exitCode)}` : `signal ${result.exitSignal}`;
     throw new Error(`linkinator failed with ${exitDescription}; its output above names the broken links.`);
   }
-  for (const link of unansweredBadgeLinks) {
-    console.warn(`WARNING: the badge host did not answer for ${link.url} (status 0); not counted as a broken link.`);
+  for (const link of toleratedLinks) {
+    const cause = link.status === '0' ? 'the badge host did not answer' : 'the host refused or throttled the request';
+    console.warn(`WARNING: ${cause} for ${link.url} (status ${link.status}); not counted as a broken link.`);
   }
 }
 
