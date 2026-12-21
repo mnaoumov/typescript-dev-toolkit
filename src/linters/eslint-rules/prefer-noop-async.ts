@@ -12,6 +12,10 @@
  * A file with no such import is reported only when the nearest `package.json` declares
  * `@mnaoumov/typescript-lib`, because the added import would otherwise fail
  * `import-x/no-extraneous-dependencies` in a project that does not depend on it.
+ *
+ * The `ignoreInsideCallsTo` option names functions whose callback arguments are serialized and run elsewhere (an
+ * Obsidian test's `evalInObsidian`), where the module's imports are not in scope. A call inside a function nested in
+ * the arguments of such a call is not reported, because `noopAsync` cannot be used there.
  */
 import type { TSESTree } from '@typescript-eslint/utils';
 import type {
@@ -21,12 +25,18 @@ import type {
 
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 
+import type { IgnoreInsideCallsToOptions } from './serialized-callback.ts';
+
 import {
   findVisibleImportName,
   getUnusedName,
   insertImport
 } from './import-fix.ts';
 import { doesDependOnPackage } from './package-dependency.ts';
+import {
+  IGNORE_INSIDE_CALLS_TO_SCHEMA,
+  isInsideIgnoredCallback
+} from './serialized-callback.ts';
 import { toTSESTreeNode } from './ts-estree-node.ts';
 
 const LIBRARY_PACKAGE = '@mnaoumov/typescript-lib';
@@ -41,11 +51,16 @@ export const MESSAGE_ID = 'preferNoopAsync';
  */
 export const preferNoopAsync: Rule.RuleModule = {
   create(context) {
+    const options = (context.options[0] ?? {}) as PreferNoopAsyncOptions;
+    const ignoredCalleeNames = new Set(options.ignoreInsideCallsTo);
     return {
       'CallExpression'(node: Rule.Node): void {
         const callNode = toTSESTreeNode(node) as TSESTree.CallExpression;
 
-        if (!isPromiseResolveWithNoArguments(callNode) || isLocallyBoundPromise(context.sourceCode.getScope(node), callNode)) {
+        if (
+          !isPromiseResolveWithNoArguments(callNode) || isLocallyBoundPromise(context.sourceCode.getScope(node), callNode)
+          || isInsideIgnoredCallback(callNode, ignoredCalleeNames)
+        ) {
           return;
         }
 
@@ -86,10 +101,15 @@ export const preferNoopAsync: Rule.RuleModule = {
     messages: {
       [MESSAGE_ID]: 'Use `noopAsync()` instead of `Promise.resolve()` for async no-ops.'
     },
-    schema: [],
+    schema: [IGNORE_INSIDE_CALLS_TO_SCHEMA],
     type: 'suggestion'
   }
 };
+
+/**
+ * Options of the `prefer-noop-async` rule.
+ */
+export type PreferNoopAsyncOptions = IgnoreInsideCallsToOptions;
 
 /**
  * Checks whether the `Promise` of a `Promise.resolve()` call resolves to a binding the code declares itself,
