@@ -9,6 +9,7 @@ import {
   vi
 } from 'vitest';
 
+import type { InstalledLockDrift } from './installed-lock-drift.ts';
 import type { ResolvePathFromRootSafeParams } from './root.ts';
 
 import {
@@ -19,8 +20,9 @@ import {
   parseGitHubRemoteSlug
 } from './release-preflight.ts';
 
-const { mockExecFromRoot, mockReadJson, mockReadPackageJson } = vi.hoisted(() => ({
+const { mockExecFromRoot, mockFindInstalledLockDrift, mockReadJson, mockReadPackageJson } = vi.hoisted(() => ({
   mockExecFromRoot: vi.fn<(command: string | string[]) => Promise<string>>(),
+  mockFindInstalledLockDrift: vi.fn<() => Promise<InstalledLockDrift[]>>(),
   mockReadJson: vi.fn<(path: string) => Promise<unknown>>(),
   mockReadPackageJson: vi.fn<() => Promise<PackageJson>>()
 }));
@@ -28,6 +30,11 @@ const { mockExecFromRoot, mockReadJson, mockReadPackageJson } = vi.hoisted(() =>
 vi.mock('./root.ts', () => ({
   execFromRoot: mockExecFromRoot,
   resolvePathFromRootSafe: ({ path }: ResolvePathFromRootSafeParams): string => `/project/${path}`
+}));
+
+vi.mock('./installed-lock-drift.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./installed-lock-drift.ts')>()),
+  findInstalledLockDrift: mockFindInstalledLockDrift
 }));
 
 vi.mock('./json.ts', () => ({
@@ -47,6 +54,7 @@ interface RepoState {
   readonly ghError?: string;
   readonly ghView?: object;
   // `object`, not `PackageJson`: a manifest may set `version: undefined` to stand for one with no version.
+  readonly installedLockDrifts?: readonly InstalledLockDrift[];
   readonly installedManifests?: Readonly<Record<string, object>>;
   readonly installedVersions?: Readonly<Record<string, string>>;
   readonly localTag?: string;
@@ -75,6 +83,7 @@ function playRegistry(state: RepoState, command: string): Promise<string> {
 function playRepo(state: RepoState = {}): string[] {
   const commands: string[] = [];
   mockReadPackageJson.mockResolvedValue(state.packageJson ?? { name: 'consumer' });
+  mockFindInstalledLockDrift.mockResolvedValue([...(state.installedLockDrifts ?? [])]);
   mockReadJson.mockImplementation((path) => {
     const name = /^\/project\/node_modules\/(?<Name>.+)\/package\.json$/.exec(path)?.groups?.['Name'] ?? '';
     const version = state.installedVersions?.[name];
@@ -482,6 +491,54 @@ describe('getReleaseScriptProblem', () => {
       'The tag 1.0.1 already exists locally.',
       '`package.json` still has a `version` script'
     ]);
+  });
+});
+
+describe('getReleasePreflightProblems installed lock check', () => {
+  function drift(index: number): InstalledLockDrift {
+    return { installedVersion: '1.0.0', isInstalled: true, key: `node_modules/p${String(index)}`, lockedVersion: '1.0.1' };
+  }
+
+  it('should pass when node_modules matches the lock', async () => {
+    playRepo();
+    await expect(getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false })).resolves.toEqual([]);
+    expect(mockFindInstalledLockDrift).toHaveBeenCalledWith();
+  });
+
+  it('should name each differing package with its versions and ask for npm ci, even when nothing will be pushed', async () => {
+    playRepo({
+      installedLockDrifts: [
+        { installedVersion: '4.2.0', isInstalled: true, key: 'node_modules/@mnaoumov/typescript-lib', lockedVersion: '4.2.1' },
+        { installedVersion: null, isInstalled: false, key: 'node_modules/a', lockedVersion: '1.0.0' }
+      ],
+      localTag: START_SHA
+    });
+    const problems = await getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false });
+    expect(problems).toEqual([
+      expect.objectContaining({ problem: 'The tag 1.0.1 already exists locally.' }),
+      {
+        fix: 'run `npm ci`, so `node_modules` holds exactly what `package-lock.json` locks, then release again.',
+        problem: '2 installed package(s) differ from `package-lock.json` (@mnaoumov/typescript-lib is installed at 4.2.0 but locked at 4.2.1; '
+          + 'a is locked at 1.0.0 but not installed), so the release would be built from a tree nobody rebuilding the tag with `npm ci` gets, '
+          + 'and its assets could not be reproduced.'
+      }
+    ]);
+  });
+
+  it('should name the first ten packages and count the rest', async () => {
+    playRepo({ installedLockDrifts: Array.from({ length: 13 }, (_, index) => drift(index)) });
+    const [problem] = await getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false });
+    expect(problem?.problem).toContain('13 installed package(s) differ');
+    expect(problem?.problem).toContain('p9 is installed at 1.0.0 but locked at 1.0.1; and 3 more)');
+    expect(problem?.problem).not.toContain('p10 ');
+  });
+
+  it('should still run when the toolkit check is skipped', async () => {
+    playRepo({ installedLockDrifts: [drift(0)] });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(noop);
+    const problems = await getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false, shouldCheckToolkits: false });
+    expect(problems.map((problem) => problem.problem.split(' (', 1)[0])).toEqual(['1 installed package(s) differ from `package-lock.json`']);
+    warnSpy.mockRestore();
   });
 });
 
