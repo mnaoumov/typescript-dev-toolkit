@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 15.3.1
+
+This release has 4 fixes.
+
+### Fixed
+
+- hold dprint at 0.66.3, below the 0.67.1 that GHSA-fxr8-mv7q-6p94 reports malware in
+- **check-dependencies:** stop the dry run from running the root prepare script
+- **changelog:** list feat and fix commits a lower-ranked merge carries
+- **eslint:** report prefer-dedent only where the project depends on dedent
+
 ## 15.3.0
 
 This release has 1 new feature and 1 fix.
