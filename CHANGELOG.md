@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 15.5.0
+
+This release has 1 new feature.
+
+### New
+
+- **markdownlint:** warn on a github.com 403 or 429 instead of failing the link check
+
 ## 15.4.0
 
 This release has 2 new features. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
