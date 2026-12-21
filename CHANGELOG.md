@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 15.4.0
+
+This release has 2 new features. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **release-preflight:** refuse a node_modules that differs from package-lock.json
+- **eslint-rules:** give prefer-noop-async the ignoreInsideCallsTo option
+
 ## 15.3.1
 
 This release has 4 fixes.
