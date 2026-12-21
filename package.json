@@ -328,7 +328,7 @@
     "@typescript-eslint/utils": "^8.76.0",
     "acorn": "^8.19.2",
     "cspell": "^10.7.0",
-    "dprint": "^0.67.1",
+    "dprint": "0.66.3",
     "esbuild": "^0.28.2",
     "esbuild-svelte": "^0.9.5",
     "eslint": "^10.17.0",

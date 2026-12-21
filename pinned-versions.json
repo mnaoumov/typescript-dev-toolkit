@@ -78,6 +78,13 @@
       "check": "node -e \"process.stdout.write(JSON.parse(require('node:fs').readFileSync('node_modules/typedoc/package.json','utf8')).dependencies['minimatch'])\"",
       "expect": "^10.2.5",
       "manualCheck": "Remove the override once typedoc takes minimatch 11 (TypeStrong/typedoc#3150), then reinstall and rerun npm audit and npm run docs:build."
+    },
+    "dprint": {
+      "section": "dependencies",
+      "why": "Holds dprint below 0.67.1, the release GHSA-fxr8-mv7q-6p94 (critical, 2026-12-21) reports malware in: its @dprint/darwin-x64 0.67.1 binary, which npm has since removed, so 0.67.1 no longer installs on macOS x64 and npm audit fails every tree that resolves it, with no patched version. dprint pins every platform binary at its own version, so the whole dprint package stays on 0.66.3, the release before. Exact so that the dependency update leaves it alone and this entry is what re-examines it; consumers format through this copy, hoisted to their root.",
+      "check": "npm view dprint version",
+      "expect": "0.67.1",
+      "manualCheck": "A newer dprint means: check that GHSA-fxr8-mv7q-6p94 and any later advisory leave it out (`npm view @dprint/darwin-x64@<version>` resolves and `npm audit` passes on it), then move this dependency to a caret on it, drop this entry, and re-run `npm run format:check`."
     }
   }
 }
