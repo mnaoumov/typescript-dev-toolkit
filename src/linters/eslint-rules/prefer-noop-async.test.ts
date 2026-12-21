@@ -30,6 +30,8 @@ RuleTester.it = it;
 
 const ruleTester = new RuleTester();
 
+const NOOP_ASYNC_IMPORT = 'import { noopAsync } from \'@mnaoumov/typescript-lib/function\';\n';
+
 const fixtureRoot = mkdtempSync(join(tmpdir(), 'prefer-noop-async-'));
 const dependentFolder = join(fixtureRoot, 'dependent');
 const independentFolder = join(fixtureRoot, 'independent');
@@ -149,7 +151,40 @@ ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
       errors: [{ messageId: MESSAGE_ID }],
       name: 'Promise.resolve() as return value',
       output: 'import { noopAsync } from \'@mnaoumov/typescript-lib/function\';\nreturn noopAsync();'
-    }
+    },
+    ...([
+      [
+        'async function f() { await Promise.resolve(); }',
+        'async function f() { await noopAsync(); }',
+        'a function outside any call'
+      ],
+      [
+        '[async () => Promise.resolve()].evalInObsidian();',
+        '[async () => noopAsync()].evalInObsidian();',
+        'a function inside the callee of an ignored call'
+      ],
+      [
+        'helpers[\'evalInObsidian\'](async () => Promise.resolve());',
+        'helpers[\'evalInObsidian\'](async () => noopAsync());',
+        'a computed member callee'
+      ],
+      [
+        'factory()(async () => Promise.resolve());',
+        'factory()(async () => noopAsync());',
+        'a callee with no name'
+      ],
+      [
+        'await evalInObsidian(Promise.resolve());',
+        'await evalInObsidian(noopAsync());',
+        'an argument outside any function runs in the calling process'
+      ]
+    ] as const).map(([code, output, name]) => ({
+      code,
+      errors: [{ messageId: MESSAGE_ID }],
+      name,
+      options: [{ ignoreInsideCallsTo: ['evalInObsidian'] }] as const,
+      output: `${NOOP_ASYNC_IMPORT}${output}`
+    }))
   ],
   valid: [
     {
@@ -222,7 +257,15 @@ ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
       // A missing folder right under the file system root: the search finds no `package.json` and stops at the root.
       filename: join(parse(fixtureRoot).root, 'prefer-noop-async-missing', 'file.ts'),
       name: 'no package.json up to the root declares nothing'
-    }
+    },
+    ...[
+      ['await evalInObsidian({ async callback() { await Promise.resolve(); } });', 'a method callback of an ignored call'],
+      ['await evalInObsidian(async () => Promise.resolve());', 'an arrow callback of an ignored call'],
+      ['await evalInObsidian({ fn: async function () { await Promise.resolve(); } });', 'a function expression callback'],
+      ['await pollInObsidian(async () => { async function g() { await Promise.resolve(); } await g(); });', 'a function nested in a callback'],
+      ['await obsidian.evalInObsidian(async () => Promise.resolve());', 'a member callee'],
+      ['await evalInObsidian(async () => other(Promise.resolve()));', 'a call nested in a callback']
+    ].map(([code = '', name = '']) => ({ code, name, options: [{ ignoreInsideCallsTo: ['evalInObsidian', 'pollInObsidian'] }] }))
   ]
 });
 
