@@ -22,6 +22,10 @@
  *   latest version falls outside, the toolkit is held to the newest published version every such range allows: the
  *   latest is then a release of that dependent's to take, and installing it would put a second copy beside the
  *   dependent's own. That case is printed as a warning naming the dependent, not refused.
+ * - Every package `package-lock.json` locks is installed in `node_modules` at the locked version. A dependency update
+ *   raises the lock, and a checkout that did not run `npm ci` afterwards still builds from the old versions: the
+ *   released assets then differ from what anyone rebuilding the tag with `npm ci` gets (the Obsidian community
+ *   directory rebuilds a plugin's `main.js` and reports the mismatch). The check reads files only.
  *
  * All problems are collected and reported together, each with its fix, so one run says everything that is wrong.
  *
@@ -39,6 +43,10 @@ import {
   validRange
 } from 'semver';
 
+import {
+  findInstalledLockDrift,
+  formatInstalledLockDrift
+} from './installed-lock-drift.ts';
 import { readJson } from './json.ts';
 import { readPackageJson } from './npm.ts';
 import {
@@ -133,6 +141,10 @@ interface GhRepoView {
   readonly viewerPermission?: string;
 }
 
+/**
+ * How many differing packages the lock problem names before it summarizes the rest as a count.
+ */
+const MAX_REPORTED_LOCK_DRIFTS = 10;
 const PERMISSIONS_THAT_CAN_RELEASE = new Set(['ADMIN', 'MAINTAIN', 'WRITE']);
 const TOOLKIT_PACKAGE_NAME_REG_EXP = /^@mnaoumov\/[^/]+-toolkit$/;
 const GITHUB_REMOTE_URL_REG_EXP = /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)(?<Slug>[^/]+\/[^/]+?)(?:\.git)?\/?$/;
@@ -190,6 +202,11 @@ export async function getReleasePreflightProblems(params: GetReleasePreflightPro
   const releaseScriptProblem = getReleaseScriptProblem(await readPackageJson());
   if (releaseScriptProblem) {
     problems.push(releaseScriptProblem);
+  }
+
+  const installedLockProblem = await getInstalledLockProblem();
+  if (installedLockProblem) {
+    problems.push(installedLockProblem);
   }
 
   if (shouldCheckToolkits) {
@@ -382,6 +399,29 @@ async function getHeldToolkitProblem(params: GetHeldToolkitProblemParams): Promi
       + `Do not install ${latestVersion} itself: ${holdersText}, so it would be a second copy beside that one.`,
     problem: `${name} ${installedVersion} is installed, but ${allowedVersion} is the newest version that ${holdingRanges.map((dependent) => dependent.name).join(' and ')} allow, `
       + 'so the release would be built and gated with an outdated toolkit.'
+  };
+}
+
+/*
+ * Refuses a `node_modules` whose packages differ from `package-lock.json`, so the release is built from exactly the
+ * tree `npm ci` gives anyone rebuilding the tag.
+ */
+async function getInstalledLockProblem(): Promise<null | ReleasePreflightProblem> {
+  const drifts = await findInstalledLockDrift();
+  if (drifts.length === 0) {
+    return null;
+  }
+
+  const shown = drifts.slice(0, MAX_REPORTED_LOCK_DRIFTS).map((drift) => formatInstalledLockDrift(drift));
+  const remainingCount = drifts.length - shown.length;
+  if (remainingCount > 0) {
+    shown.push(`and ${String(remainingCount)} more`);
+  }
+
+  return {
+    fix: 'run `npm ci`, so `node_modules` holds exactly what `package-lock.json` locks, then release again.',
+    problem: `${String(drifts.length)} installed package(s) differ from \`package-lock.json\` (${shown.join('; ')}), so the release would be built `
+      + 'from a tree nobody rebuilding the tag with `npm ci` gets, and its assets could not be reproduced.'
   };
 }
 
