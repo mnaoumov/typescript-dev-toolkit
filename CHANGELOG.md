@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 15.6.0
+
+This release has 1 new feature.
+
+### New
+
+- **markdownlint:** fail a bare trailing issue reference in CHANGELOG.md
+
 ## 15.5.0
 
 This release has 1 new feature.
