@@ -16,6 +16,7 @@
 import type { ChangelogCommitEntry } from './changelog-grouping.ts';
 
 import {
+  isChangelogBulletLine,
   isConventionalChangelogEntry,
   linkTrailingIssueReferences,
   renderGroupedChangelogSection,
@@ -207,7 +208,6 @@ interface MatchedBullets {
 }
 
 const BULLET_PREFIX = '- ';
-const BULLET_LINE_REG_EXP = /^\s*[-*+] /;
 const ISSUE_LINK_REG_EXP = /\[(?<label>[^\s[\]]*#\d+)\]\([^\s()]+\)/g;
 const FULL_CHANGELOG_PREFIX = '**Full Changelog**:';
 const NPM_LINK_PREFIX = '**npm**:';
@@ -234,7 +234,7 @@ export function linkChangelogReferences(changelog: string, repositoryUrl: string
   const outputLines = [...headerLines];
 
   for (const section of sections) {
-    const newRawLines = section.rawLines.map((line) => BULLET_LINE_REG_EXP.test(line) ? linkTrailingIssueReferences(line, repositoryUrl) : line);
+    const newRawLines = section.rawLines.map((line) => isChangelogBulletLine(line) ? linkTrailingIssueReferences(line, repositoryUrl) : line);
     const linkedLineCount = newRawLines.filter((line, index) => line !== section.rawLines[index]).length;
     outputLines.push(...newRawLines);
     if (linkedLineCount > 0) {

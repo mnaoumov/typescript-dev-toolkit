@@ -12,6 +12,7 @@ import type { MarkdownlintCli2ConfigurationSchema as MarkdownlintCli2ConfigSchem
 
 import { CLAUDE_WORKTREES_IGNORE_GLOB } from './lint-ignores.ts';
 import { NODE_MODULES_IGNORE_GLOB } from './markdownlint-ignores.ts';
+import { noBareChangelogIssueReferenceRule } from './markdownlint-rules/no-bare-changelog-issue-reference.ts';
 import { noSoftBreakInParagraphRule } from './markdownlint-rules/no-soft-break-in-paragraph.ts';
 
 /**
@@ -50,6 +51,9 @@ export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
       // eslint-disable-next-line camelcase -- That's how it is defined in the schema.
       shortcut_syntax: true
     },
+    // A `CHANGELOG.md` bullet ending in a bare `(#12)` or `(owner/repo#12)`: GitHub never links one in a repository
+    // file. A repository whose `origin` is not on GitHub cannot link them, and turns this key off in its own config.
+    'no-bare-changelog-issue-reference': true,
     // Registered but OFF by default. markdownlint enables an unlisted custom rule by default, so landing it
     // silent has to be said out loud. Every repo in this config's reach was hard-wrapped somewhere when this
     // landed, and the count is not knowable from a wrapped-line heuristic — one measured against a
@@ -61,6 +65,7 @@ export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
     'relative-links': true
   },
   customRules: [
+    noBareChangelogIssueReferenceRule,
     noSoftBreakInParagraphRule,
     relativeLinksRule
   ],

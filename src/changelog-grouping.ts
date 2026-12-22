@@ -155,6 +155,12 @@ const BARE_ISSUE_REFERENCE_REG_EXP = /^#(?<number>\d+)$/;
 const REPOSITORY_ISSUE_REFERENCE_REG_EXP = /^(?<slug>[\w.-]+\/[\w.-]+)#(?<number>\d+)$/;
 
 /**
+ * A changelog bullet: a `-`, `*` or `+` list marker and a space, after any indentation. Only such a line has its
+ * trailing references linked.
+ */
+const BULLET_LINE_REG_EXP = /^\s*[-*+] /;
+
+/**
  * Options of {@link renderGroupedChangelogSection}.
  */
 export interface RenderGroupedChangelogSectionOptions {
@@ -198,6 +204,21 @@ export function escapeLinkBrackets(text: string): string {
 }
 
 /**
+ * Lists the references at the end of a changelog bullet that {@link linkTrailingIssueReferences} would rewrite: each bare
+ * `#n` and `owner/repo#n` of the parenthesized reference lists ending the line. A line that is not a bullet, a reference
+ * already linked and a reference anywhere else in the line are not listed.
+ *
+ * It reads the line with the same patterns as the rewrite, so the markdownlint rule built on it reports exactly the
+ * lines `rewrite-changelog --link-references` changes.
+ *
+ * @param line - The changelog line.
+ * @returns The unlinked references, in the order they appear.
+ */
+export function findUnlinkedTrailingIssueReferences(line: string): string[] {
+  return isChangelogBulletLine(line) ? collectUnlinkedTrailingIssueReferences(line) : [];
+}
+
+/**
  * Ranks a changelog entry by what it means to a user of the release: a breaking change (a `!` marker or a
  * `BREAKING CHANGE:` footer) `3`, a `feat` `2`, a `fix` `1`, anything else `0`. {@link selectOutrankingEntries} compares
  * a merge with the commits it carries by this rank.
@@ -208,6 +229,17 @@ export function escapeLinkBrackets(text: string): string {
 export function getChangelogEntryRank(entry: ChangelogCommitEntry): number {
   const groups = CONVENTIONAL_ENTRY_REG_EXP.exec(entry.entry)?.groups;
   return entry.hasBreakingFooter || groups?.['breaking'] !== undefined ? BREAKING_RANK : RANKS_BY_TYPE.get(String(groups?.['type']).toLowerCase()) ?? 0;
+}
+
+/**
+ * Checks whether a changelog line is a bullet (`-`, `*` or `+` and a space, after any indentation), the only kind of
+ * line whose trailing references are linked.
+ *
+ * @param line - The changelog line.
+ * @returns Whether the line is a bullet.
+ */
+export function isChangelogBulletLine(line: string): boolean {
+  return BULLET_LINE_REG_EXP.test(line);
 }
 
 /**
@@ -344,6 +376,18 @@ function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {
     section,
     text: scope ? `**${scope}:** ${text}` : text
   };
+}
+
+function collectUnlinkedTrailingIssueReferences(line: string): string[] {
+  const groups = TRAILING_REFERENCES_REG_EXP.exec(line)?.groups;
+  if (!groups) {
+    return [];
+  }
+
+  // The regular expression's `head` and `references` groups are not optional, so a match always fills them.
+  const references = String(groups['references']).split(', ').filter((reference) => BARE_ISSUE_REFERENCE_REG_EXP.test(reference) || REPOSITORY_ISSUE_REFERENCE_REG_EXP.test(reference));
+  // A squash merge's `(#7)` and the references the body adds are two groups in a row; each is read.
+  return [...collectUnlinkedTrailingIssueReferences(String(groups['head'])), ...references];
 }
 
 function countPhrase(count: number, section: SectionDefinition): string {
