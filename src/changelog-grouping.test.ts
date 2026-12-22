@@ -8,7 +8,9 @@ import type { ChangelogCommitEntry } from './changelog-grouping.ts';
 
 import {
   escapeLinkBrackets,
+  findUnlinkedTrailingIssueReferences,
   getChangelogEntryRank,
+  isChangelogBulletLine,
   linkTrailingIssueReferences,
   renderGroupedChangelogSection,
   selectOutrankingEntries
@@ -314,5 +316,34 @@ describe('selectOutrankingEntries', () => {
       'feat!: rename the option'
     ]);
     expect(selectOutrankingEntries(entry('feat: re #12'), carried).map(({ entry: text }) => text)).toEqual(['feat!: rename the option']);
+  });
+});
+
+describe('findUnlinkedTrailingIssueReferences', () => {
+  it.each([
+    ['- fix: x (#1)', ['#1']],
+    ['  * fix: x (owner/repo#2)', ['owner/repo#2']],
+    ['+ fix: x (#3) (#4, <https://github.com/owner/repo/issues/5>)', ['#3', '#4']],
+    ['- fix: x ([#1](https://github.com/owner/repo/issues/1))', []],
+    ['- fix: x (#1) later', []],
+    ['fix: x (#1)', []]
+  ])('should read %j as %j', (line, expected) => {
+    expect(findUnlinkedTrailingIssueReferences(line)).toEqual(expected);
+  });
+
+  it('should list nothing in a line `linkTrailingIssueReferences` has linked', () => {
+    expect(findUnlinkedTrailingIssueReferences(linkTrailingIssueReferences('- fix: x (#3) (#4, owner/other#5)', REPOSITORY_URL))).toEqual([]);
+  });
+});
+
+describe('isChangelogBulletLine', () => {
+  it.each([
+    ['- a', true],
+    ['  * a', true],
+    ['+ a', true],
+    ['1. a', false],
+    ['-a', false]
+  ])('should read %j as %j', (line, expected) => {
+    expect(isChangelogBulletLine(line)).toBe(expected);
   });
 });

@@ -19,10 +19,12 @@ import {
 
 const {
   mockLintMarkdownContent,
+  mockReadOriginRepositoryUrl,
   mockReadPackageJson,
   mockResolvePathFromRootSafe
 } = vi.hoisted(() => ({
   mockLintMarkdownContent: vi.fn<(params: LintMarkdownContentParams) => Promise<string[]>>(),
+  mockReadOriginRepositoryUrl: vi.fn<() => Promise<null | string>>(),
   mockReadPackageJson: vi.fn<() => Promise<PackageJson>>(),
   mockResolvePathFromRootSafe: vi.fn<(params: ResolvePathFromRootSafeParams) => string>()
 }));
@@ -40,7 +42,8 @@ vi.mock('./root.ts', () => ({
 }));
 
 vi.mock('./version.ts', () => ({
-  autolinkBareUrls: (text: string): string => text.replaceAll('https://example.com', '<https://example.com>')
+  autolinkBareUrls: (text: string): string => text.replaceAll('https://example.com', '<https://example.com>'),
+  readOriginRepositoryUrl: mockReadOriginRepositoryUrl
 }));
 
 type Commit = Parameters<typeof lintMdHeaderRule>[0];
@@ -58,6 +61,7 @@ describe('lintMdHeaderRule', () => {
     vi.resetAllMocks();
     mockResolvePathFromRootSafe.mockImplementation(({ path }) => `/repo/${path}`);
     mockReadPackageJson.mockResolvedValue({ scripts: { 'lint:md': 'markdownlint-cli2' }, version: '1.2.3' });
+    mockReadOriginRepositoryUrl.mockResolvedValue(null);
   });
 
   it('should pass a commit with no header without linting', async () => {
@@ -81,6 +85,16 @@ describe('lintMdHeaderRule', () => {
     await expect(lintMdHeaderRule(makeCommit('docs: link https://example.com'))).resolves.toEqual([true]);
     expect(mockLintMarkdownContent).toHaveBeenCalledWith({
       content: '# CHANGELOG\n\n## 1.2.3\n\n- docs: link <https://example.com>\n',
+      filePath: '/repo/CHANGELOG.md'
+    });
+  });
+
+  it('should link a trailing issue reference to origin, as the release does', async () => {
+    mockReadOriginRepositoryUrl.mockResolvedValue('https://github.com/owner/repo');
+    mockLintMarkdownContent.mockResolvedValue([]);
+    await lintMdHeaderRule(makeCommit('fix: thing (#12)'));
+    expect(mockLintMarkdownContent).toHaveBeenCalledWith({
+      content: '# CHANGELOG\n\n## 1.2.3\n\n- fix: thing ([#12](https://github.com/owner/repo/issues/12))\n',
       filePath: '/repo/CHANGELOG.md'
     });
   });

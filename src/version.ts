@@ -1066,6 +1066,18 @@ export async function publishGitHubRelease(newVersion: string, options: PublishG
 }
 
 /**
+ * Reads the GitHub URL of `origin`, the repository the release is published to, which a bare `#n` reference in the
+ * generated section links to.
+ *
+ * @returns A {@link Promise} that resolves to `https://github.com/<owner>/<repo>`, or `null` when `origin` is missing
+ * or not a GitHub repository, in which case the references stay bare text.
+ */
+export async function readOriginRepositoryUrl(): Promise<null | string> {
+  const originUrl = await execFromRoot(['git', 'config', '--get', 'remote.origin.url'], { isQuiet: true, shouldIgnoreExitCode: true });
+  const slug = parseGitHubRemoteSlug(originUrl);
+  return slug === null ? null : `https://github.com/${slug}`;
+}
+/**
  * Continues a release that stopped after its local tag: a failed push, a GitHub outage, Ctrl+C. Run it with the
  * release branch checked out at the tagged commit, which is where the stopped release left it
  * (`npm run release '--' <version> --resume`).
@@ -1108,6 +1120,7 @@ export async function resumeRelease(version: string, options: ResumeReleaseOptio
     }));
   await syncGitHubDescriptionAfterRelease(options.shouldSyncGitHubDescription);
 }
+
 /**
  * Reads one first-parent commit into the parts both changelog styles render: the line {@link toChangelogEntry}
  * describes, the issue references it does not already show, and what else the body says.
@@ -1804,7 +1817,6 @@ function extractChangelogSection(changelogContent: string, version: string): str
   const bodyEndIndex = nextHeadingOffset === -1 ? lines.length : bodyStartIndex + nextHeadingOffset;
   return lines.slice(bodyStartIndex, bodyEndIndex).join('\n').trim();
 }
-
 /**
  * Derives the lowest bump a commit range may be published under, from the Conventional-Commits markers the
  * commits in it carry.
@@ -1841,6 +1853,7 @@ async function getBumpFloor(commitRange: string): Promise<BumpFloor> {
     level: toHighestBumpLevel(forcingCommits)
   };
 }
+
 /**
  * Runs `lint:md`'s and `spellcheck`'s checks over the NEW section of a composed changelog, before any of it
  * reaches the repository.
@@ -2070,19 +2083,6 @@ async function prepareChangelog(newVersion: string, options: UpdateChangelogOpti
   await assertChangelogHasNoForbiddenPatterns(settledChangeLog, newVersion);
   assertChangelogSectionIsReadable(settledChangeLog, newVersion);
   return settledChangeLog;
-}
-
-/**
- * Reads the GitHub URL of `origin`, the repository the release is published to, which a bare `#n` reference in the
- * generated section links to.
- *
- * @returns A {@link Promise} that resolves to `https://github.com/<owner>/<repo>`, or `null` when `origin` is missing
- * or not a GitHub repository, in which case the references stay bare text.
- */
-async function readOriginRepositoryUrl(): Promise<null | string> {
-  const originUrl = await execFromRoot(['git', 'config', '--get', 'remote.origin.url'], { isQuiet: true, shouldIgnoreExitCode: true });
-  const slug = parseGitHubRemoteSlug(originUrl);
-  return slug === null ? null : `https://github.com/${slug}`;
 }
 
 /**

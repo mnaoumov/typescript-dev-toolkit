@@ -13,7 +13,8 @@
  *
  * The header is checked AS the section the release would build from it, attributed to `CHANGELOG.md`, so the
  * verdict is the one the release would give: the same configuration, the same custom rules, and bare URLs
- * autolinked the way the release autolinks them. It runs only where the project defines a `lint:md` script,
+ * autolinked and trailing issue references linked to `origin` the way the release does both (a header ending in `(#12)`
+ * is a linked bullet in the release, so `no-bare-changelog-issue-reference` must not refuse it here). It runs only where the project defines a `lint:md` script,
  * which is the condition the release applies too.
  */
 
@@ -23,11 +24,15 @@ import type {
   RuleOutcome
 } from '@commitlint/types';
 
+import { linkTrailingIssueReferences } from './changelog-grouping.ts';
 import { lintMarkdownContent } from './linters/markdownlint-content.ts';
 import { readPackageJson } from './npm.ts';
 import { RepoPaths } from './repo-paths.ts';
 import { resolvePathFromRootSafe } from './root.ts';
-import { autolinkBareUrls } from './version.ts';
+import {
+  autolinkBareUrls,
+  readOriginRepositoryUrl
+} from './version.ts';
 
 /**
  * The name the rule is registered under.
@@ -67,7 +72,7 @@ export async function lintMdHeaderRule(commit: Commit): Promise<RuleOutcome> {
 
   const version = packageJson.version ?? FALLBACK_VERSION;
   const findings = await lintMarkdownContent({
-    content: `# CHANGELOG\n\n## ${version}\n\n- ${autolinkBareUrls(commit.header)}\n`,
+    content: `# CHANGELOG\n\n## ${version}\n\n- ${linkTrailingIssueReferences(autolinkBareUrls(commit.header), await readOriginRepositoryUrl())}\n`,
     filePath: resolvePathFromRootSafe({ path: RepoPaths.ChangelogMd })
   });
 
