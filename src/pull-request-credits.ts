@@ -131,8 +131,8 @@ export async function readPullRequestCredits(params: ReadPullRequestCreditsParam
 }
 
 /**
- * Appends the credits to a changelog line: `- keep the height stable ([#18](<url>), thanks @login)`. A reference to the
- * same pull request that already stands in its own parentheses at the end of the line, as in a squash merge's subject,
+ * Appends the credits to a changelog line: a linked `#18` and thanks to the author's login, in parentheses. A reference
+ * to the same pull request that already stands in its own parentheses at the end of the line, as in a squash merge's subject,
  * is replaced.
  *
  * @param line - The changelog line, its trailing references already linked.
