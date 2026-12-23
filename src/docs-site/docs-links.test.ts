@@ -27,6 +27,7 @@ import { assertDocsLinksResolve } from './docs-links.ts';
 
 const SITE_BASE_URL = 'https://mnaoumov.dev/typescript-lib/';
 const HTTP_OK = 200;
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 
 const roots: string[] = [];
@@ -113,6 +114,25 @@ describe('assertDocsLinksResolve', () => {
     });
 
     await expect(assertDocsLinksResolve({ outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).rejects.toThrow(/Detected \d+ broken documentation link\(s\)/);
+  });
+
+  it.each([
+    { headers: { 'cf-mitigated': 'challenge' }, isBroken: false, status: HTTP_FORBIDDEN },
+    { headers: {}, isBroken: true, status: HTTP_FORBIDDEN },
+    { headers: { 'cf-mitigated': 'challenge' }, isBroken: true, status: HTTP_NOT_FOUND }
+  ])('takes only a 403 with a cf-mitigated header for a bot challenge: $status, $headers', async ({ headers, isBroken, status }) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ body: null, headers: new Headers(headers), status })));
+    const root = createSite({ 'index.html': '<a href="https://json-schema.org/">s</a>' });
+    const resultPromise = assertDocsLinksResolve({ outputDirectory: root, siteBaseUrl: SITE_BASE_URL });
+
+    if (isBroken) {
+      await expect(resultPromise).rejects.toThrow(`returned HTTP ${String(status)}.`);
+      expect(warn).not.toHaveBeenCalled();
+    } else {
+      await expect(resultPromise).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('a bot challenge'));
+    }
   });
 
   it('probes an npmjs package page on the registry, which answers an unattended request', async () => {
