@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 15.8.0
+
+This release has 1 new feature and 1 fix.
+
+### New
+
+- **eslint:** add `no-jsdoc-tag-in-code`, reporting an at-sign that cuts a JSDoc code span
+
+### Fixed
+
+- **docs-site:** warn about a link behind a bot challenge instead of failing the build
+
 ## 15.7.0
 
 This release has 1 new feature, 1 fix and 1 documentation change.
