@@ -13,6 +13,7 @@ import {
   vi
 } from 'vitest';
 
+import type { SpellcheckContentParams } from './linters/cspell-content.ts';
 import type {
   FixMarkdownContentParams,
   FixMarkdownContentResult
@@ -109,7 +110,7 @@ const {
   mockResolvePathFromRootSafe: vi.fn<(params: ResolvePathFromRootSafeParams) => string>(),
   mockRestoreWorkingTreeChanges: vi.fn<(before: WorkingTreeChanges) => Promise<string[]>>(),
   mockRm: vi.fn(),
-  mockSpellcheckContent: vi.fn<() => Promise<string[]>>(),
+  mockSpellcheckContent: vi.fn<(params: SpellcheckContentParams) => Promise<string[]>>(),
   mockSyncPackageJsonGitHubDescription: vi.fn(),
   mockWriteFile: vi.fn()
 }));
@@ -734,6 +735,12 @@ describe('updateVersionInFiles', () => {
 });
 
 describe('getReleaseNotes', () => {
+  it('should leave the spelling directive of credited logins out of the release body', async () => {
+    mockReadFile.mockResolvedValue('# CHANGELOG\n\n## 1.0.0\n\n- x (#18, thanks @xqzt)\n\n<!-- cspell:ignore xqzt -->\n');
+    mockExecFromRoot.mockResolvedValueOnce('1.0.0').mockResolvedValueOnce('https://github.com/user/repo');
+    await expect(getReleaseNotes('1.0.0')).resolves.toBe('- x (#18, thanks @xqzt)\n\n**Full Changelog**: https://github.com/user/repo/commits/1.0.0');
+  });
+
   it('should return release notes with compare URL when previous tag exists', async () => {
     mockReadFile.mockResolvedValue('\n## 1.0.0\n\nSome changes here\n\n## 0.9.0\n\nOld\n');
     mockExecFromRoot
@@ -1020,6 +1027,76 @@ describe('autolinkBareUrls', () => {
 });
 
 describe('updateChangelog', () => {
+  describe('the credit of a contributor', () => {
+    const CREDIT_TEXT = '([#18](https://github.com/owner/repo/pull/18), thanks @xqzt)';
+
+    beforeEach(() => {
+      mockExistsSync.mockReturnValue(false);
+      mockSpellcheckContent.mockImplementation(({ content }) => Promise.resolve(content === '@xqzt\n' ? ['CHANGELOG.md:1:2 - Unknown word (xqzt)', 'cannot read a word here'] : []));
+      mockExecFromRoot.mockImplementation((command: string | string[]) => {
+        const text = Array.isArray(command) ? command.join(' ') : command;
+        if (text.startsWith('gh pr list --repo owner/repo ')) {
+          return Promise.resolve('[{"author":{"is_bot":false,"login":"xqzt"},"mergeCommit":{"oid":"b1"},"number":18,"url":"https://github.com/owner/repo/pull/18"}]');
+        }
+        switch (text) {
+          case 'git config --get remote.origin.url': {
+            return Promise.resolve('https://github.com/owner/repo.git');
+          }
+          case 'git log --format=%B --no-merges -z b2 --not c1': {
+            return Promise.resolve('fix: a carried fix\n\0');
+          }
+          case 'git log --format=%H %P HEAD': {
+            return Promise.resolve('a1 b1\nb1 c1 b2\nb2 c1\nc1');
+          }
+          case 'git log --format=P%P --first-parent HEAD': {
+            return Promise.resolve('Pb1\nPc1 b2\nP');
+          }
+          case 'git log HEAD --format=%B --first-parent -z': {
+            return Promise.resolve('docs: describe it\n\0chore: tidy up (#18)\n\0feat: start\n\0');
+          }
+          default: {
+            return Promise.resolve('');
+          }
+        }
+      });
+    });
+
+    it('should be generated in the grouped layout, on a maintenance commit too', async () => {
+      await updateChangelog('1.0.0', { shouldEditChangelog: false });
+      expect(mockWriteFile).toHaveBeenCalledWith(
+        '/root/CHANGELOG.md',
+        '# CHANGELOG\n\n## 1.0.0\n\nThis release has 1 new feature, 1 fix, 1 documentation change and 1 other change.\n\n'
+          + '### New\n\n- start\n\n### Fixed\n\n- a carried fix\n\n### Documentation\n\n- describe it\n\n'
+          + `### Other changes\n\n- tidy up ${CREDIT_TEXT}\n\n<!-- cspell:ignore xqzt -->\n`,
+        'utf-8'
+      );
+    });
+
+    it('should be generated in the commits layout, with no directive when nothing spellchecks', async () => {
+      mockReadPackageJson.mockResolvedValue({});
+      await updateChangelog('1.0.0', { changelogStyle: 'commits', shouldEditChangelog: false });
+      expect(mockWriteFile).toHaveBeenCalledWith(
+        '/root/CHANGELOG.md',
+        `# CHANGELOG\n\n## 1.0.0\n\n- docs: describe it\n- chore: tidy up ${CREDIT_TEXT}\n- fix: a carried fix\n- feat: start\n`,
+        'utf-8'
+      );
+    });
+
+    it('should need no directive for a login the spellcheck accepts', async () => {
+      mockSpellcheckContent.mockResolvedValue([]);
+      await updateChangelog('1.0.0', { shouldEditChangelog: false });
+      expect(mockWriteFile).toHaveBeenCalledWith('/root/CHANGELOG.md', expect.not.stringContaining('cspell'), 'utf-8');
+    });
+
+    it('should be required of prepared notes', async () => {
+      mockReadFile.mockResolvedValue('- Tidied up (#18)\n');
+      await expect(updateChangelog('1.0.0', { changelogFilePath: 'notes.md' })).rejects.toThrow(CREDIT_TEXT);
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      mockReadFile.mockResolvedValue('- Tidied up (#18, thanks @xqzt)\n');
+      await expect(updateChangelog('1.0.0', { changelogFilePath: 'notes.md' })).resolves.toBeUndefined();
+    });
+  });
+
   it('should group the generated section by default', async () => {
     mockExistsSync.mockReturnValue(false);
     mockExecFromRoot

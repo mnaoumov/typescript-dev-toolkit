@@ -5,6 +5,7 @@ import {
 } from 'vitest';
 
 import type { ChangelogCommitEntry } from './changelog-grouping.ts';
+import type { PullRequestCredit } from './pull-request-credits.ts';
 
 import {
   escapeLinkBrackets,
@@ -23,6 +24,24 @@ function entry(text: string, overrides: Partial<ChangelogCommitEntry> = {}): Cha
 }
 
 describe('renderGroupedChangelogSection', () => {
+  it('should keep every credit when entries with the same text or the same issue are merged', () => {
+    function toCredit($number: number): PullRequestCredit {
+      return { author: `user-${String($number)}`, number: $number, url: `https://github.com/owner/repo/pull/${String($number)}` };
+    }
+
+    const base = { hasBreakingFooter: false, references: [] };
+    const body = renderGroupedChangelogSection([
+      { ...base, credits: [toCredit(1)], detailLines: [], entry: 'fix: x' },
+      { ...base, credits: [toCredit(2)], detailLines: [], entry: 'fix: x' },
+      { ...base, credits: [toCredit(3)], detailLines: ['Title'], entry: 'feat: re #9' },
+      { ...base, credits: [toCredit(4)], detailLines: ['Title'], entry: 'fix(y): re #9' },
+      { ...base, credits: [toCredit(5)], detailLines: [], entry: 'no type' }
+    ]);
+    expect(body).toContain('- x ([#1](https://github.com/owner/repo/pull/1), thanks @user-1) ([#2](https://github.com/owner/repo/pull/2), thanks @user-2)');
+    expect(body).toContain('- Title (#9) ([#3](https://github.com/owner/repo/pull/3), thanks @user-3) ([#4](https://github.com/owner/repo/pull/4), thanks @user-4)');
+    expect(body).toContain('- no type ([#5](https://github.com/owner/repo/pull/5), thanks @user-5)');
+  });
+
   it('should say so when there is nothing at all', () => {
     expect(renderGroupedChangelogSection([])).toBe('This release has no changes.');
   });

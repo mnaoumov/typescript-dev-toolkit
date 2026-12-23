@@ -10,6 +10,10 @@
  * the issue title its body carries. Prose a human (or an agent) writes still goes in through `--changelog-file`.
  */
 
+import type { PullRequestCredit } from './pull-request-credits.ts';
+
+import { renderPullRequestCredits } from './pull-request-credits.ts';
+
 /**
  * How the generated changelog section of a release is laid out.
  *
@@ -29,6 +33,12 @@ export const CHANGELOG_STYLES: readonly ChangelogStyle[] = ['grouped', 'commits'
  * One first-parent commit, as {@link renderGroupedChangelogSection} takes it.
  */
 export interface ChangelogCommitEntry {
+  /**
+   * The pull requests of other people the commit landed. An entry with any is always listed, even one of a maintenance
+   * type, because its author is thanked there.
+   */
+  readonly credits?: readonly PullRequestCredit[];
+
   /**
    * The body paragraphs left once the entry itself, the issue reference lines and the breaking-change footers are
    * removed, in order, each unwrapped onto one line. The first of them is the issue title an issue-closing `re #<n>`
@@ -60,6 +70,7 @@ export interface ChangelogCommitEntry {
 export const MAINTENANCE_COMMIT_TYPES: ReadonlySet<string> = new Set(['build', 'chore', 'ci', 'refactor', 'style', 'test']);
 
 interface ClassifiedEntry {
+  readonly credits: readonly PullRequestCredit[];
   readonly issue: string | undefined;
   readonly references: readonly string[];
   readonly section: SectionDefinition;
@@ -73,6 +84,7 @@ interface SectionDefinition {
 }
 
 interface SectionEntry {
+  readonly credits: PullRequestCredit[];
   readonly issue: string | undefined;
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Merged entries collect references in place.
   references: string[];
@@ -312,10 +324,11 @@ export function renderGroupedChangelogSection(entries: readonly ChangelogCommitE
     sectionEntries.set(classified.section, list);
     const existing = list.find((sectionEntry) => sectionEntry.text === classified.text);
     if (!existing) {
-      list.push({ issue: classified.issue, references: [...classified.references], text: classified.text });
+      list.push({ credits: [...classified.credits], issue: classified.issue, references: [...classified.references], text: classified.text });
       continue;
     }
 
+    existing.credits.push(...classified.credits);
     existing.references = [...new Set([...existing.references, ...classified.references])];
   }
 
@@ -328,7 +341,7 @@ export function renderGroupedChangelogSection(entries: readonly ChangelogCommitE
       continue;
     }
 
-    blocks.push(`### ${section.heading}`, list.map((sectionEntry) => `- ${linkTrailingIssueReferences(toEntryLine(sectionEntry), options.repositoryUrl)}`).join('\n'));
+    blocks.push(`### ${section.heading}`, list.map((sectionEntry) => `- ${renderPullRequestCredits(linkTrailingIssueReferences(toEntryLine(sectionEntry), options.repositoryUrl), sectionEntry.credits)}`).join('\n'));
   }
 
   return blocks.join('\n\n');
@@ -350,9 +363,10 @@ export function selectOutrankingEntries(mergeEntry: ChangelogCommitEntry, carrie
 }
 
 function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {
+  const credits = entry.credits ?? [];
   const groups = CONVENTIONAL_ENTRY_REG_EXP.exec(entry.entry)?.groups;
   if (!groups) {
-    return { issue: undefined, references: entry.references, section: entry.hasBreakingFooter ? BREAKING_SECTION : OTHER_SECTION, text: entry.entry };
+    return { credits, issue: undefined, references: entry.references, section: entry.hasBreakingFooter ? BREAKING_SECTION : OTHER_SECTION, text: entry.entry };
   }
 
   // The regular expression's `type` and `description` groups are not optional, so a match always fills them.
@@ -360,7 +374,8 @@ function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {
   const description = String(groups['description']);
   const scope = groups['scope'];
   const isBreaking = groups['breaking'] !== undefined || entry.hasBreakingFooter;
-  const section = isBreaking ? BREAKING_SECTION : toNonBreakingSection(type, (scope ?? '').toLowerCase(), description);
+  const listedSection = isBreaking ? BREAKING_SECTION : toNonBreakingSection(type, (scope ?? '').toLowerCase(), description);
+  const section = listedSection ?? (credits.length > 0 ? OTHER_SECTION : null);
   if (!section) {
     return null;
   }
@@ -371,6 +386,7 @@ function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {
   const text = isIssueTitleUsed ? escapeLinkBrackets(issueTitle.replace(ISSUE_FORM_PREFIX_REG_EXP, '')) : description;
   const references = isIssueTitleUsed ? [issue, ...entry.references] : entry.references;
   return {
+    credits,
     issue: isIssueTitleUsed ? issue : undefined,
     references,
     section,
@@ -429,6 +445,7 @@ function mergeRepeatedIssues(sectionEntries: Map<SectionDefinition, SectionEntry
         return true;
       }
 
+      firstEntry.credits.push(...sectionEntry.credits);
       firstEntry.references = [...new Set([...firstEntry.references, ...sectionEntry.references])];
       return false;
     });

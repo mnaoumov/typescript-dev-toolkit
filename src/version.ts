@@ -42,6 +42,7 @@ import type {
   ChangelogStyle
 } from './changelog-grouping.ts';
 import type { PackageLockJson } from './npm.ts';
+import type { PullRequestCredit } from './pull-request-credits.ts';
 
 import {
   CHANGELOG_STYLES,
@@ -70,6 +71,11 @@ import {
   editPackageLockJson,
   readPackageJson
 } from './npm.ts';
+import {
+  findMissingPullRequestCredits,
+  readPullRequestCredits,
+  renderPullRequestCredits
+} from './pull-request-credits.ts';
 import {
   guardReleaseInterrupt,
   readWorkingTreeChanges,
@@ -543,6 +549,11 @@ const ISSUE_REFERENCE_REG_EXP = /https:\/\/github\.com\/(?<urlSlug>[\w.-]+\/[\w.
 const ISSUE_REFERENCE_LINE_REG_EXP = /^(?:refs?|re|fix(?:e[sd])?|close[sd]?|resolve[sd]?|implements?):?\s+(?<references>.+)$/i;
 
 /**
+ * The directive {@link getCreditedAuthorsSpellingDirective} writes, with the blank line before it.
+ */
+const SPELLING_DIRECTIVE_REG_EXP = /\n*<!-- cspell:ignore [^\n]*-->/g;
+
+/**
  * The npm scripts whose checks the settled changelog is held to, named in the messages so a reader knows which
  * gate they are looking at — and knows that fixing it here is the same fix as fixing it on the branch.
  */
@@ -815,7 +826,8 @@ export async function getNewVersion(versionUpdateType: string): Promise<string> 
 export async function getReleaseNotes(newVersion: string): Promise<string> {
   const changelogPath = resolvePathFromRootSafe({ path: RepoPaths.ChangelogMd });
   const content = await readFile(changelogPath, 'utf-8');
-  const section = extractChangelogSection(content, newVersion);
+  // The spelling directive serves the file alone; a release body is never spellchecked.
+  const section = extractChangelogSection(content, newVersion).replaceAll(SPELLING_DIRECTIVE_REG_EXP, '');
   let releaseNotes = section ? `${section}\n\n` : '';
 
   const tagOutput = await execFromRoot('git tag --sort=-creatordate', { isQuiet: true });
@@ -1443,6 +1455,33 @@ export function validate(versionUpdateType: string): void {
 }
 
 /**
+ * Refuses a changelog whose NEW section leaves out a merged pull request of another person, or its author. A generated
+ * section always names both, so what reaches here without them is prepared notes or a review that dropped them.
+ *
+ * @param changelogContent - The full composed `CHANGELOG.md` content.
+ * @param version - The version whose section is about to be published.
+ * @returns A {@link Promise} that resolves when every contributor is credited.
+ */
+async function assertChangelogCreditsPullRequests(changelogContent: string, version: string): Promise<void> {
+  const credits = await readPullRequestCredits({
+    range: await resolveChangelogRange(await readPreviousChangelogLines()),
+    repositoryUrl: await readOriginRepositoryUrl(),
+    run: runCreditCommand
+  });
+  const missing = findMissingPullRequestCredits(extractChangelogSection(changelogContent, version), credits.flat());
+  if (missing.length === 0) {
+    return;
+  }
+
+  throw new Error(
+    `The ${version} section of ${RepoPaths.ChangelogMd} does not credit every contributor whose pull request it ships.`
+      + ' End the entry that describes each of these pull requests with its credit:\n'
+      + `${missing.map((credit) => renderPullRequestCredits('', [credit]).trim()).join('\n')}\n`
+      + 'Nothing has been written yet, so add that to the release notes and re-run the release.'
+  );
+}
+
+/**
  * Refuses a changelog whose NEW section matches one of the maintainer's own unpublished forbidden patterns.
  *
  * Every commit subject since the last tag ships verbatim into the new section, so a subject that carries
@@ -1580,6 +1619,7 @@ async function assertNonInteractiveChangelogIsPublishable(versionUpdateType: str
   assertChangelogHasNoMergeSubjects(changelog, newVersion);
   await assertChangelogHasNoForbiddenPatterns(changelog, newVersion);
   assertChangelogSectionIsReadable(changelog, newVersion);
+  await assertChangelogCreditsPullRequests(changelog, newVersion);
 }
 
 function assertNotDryRun(shouldDryRun: boolean): void {
@@ -1684,24 +1724,32 @@ async function composeChangelog(newVersion: string, changelogFilePath: string | 
   let newChangeLog = `# CHANGELOG\n\n## ${newVersion}\n\n`;
 
   if (changelogFilePath === undefined) {
-    const lastTag = await resolveLastReleasedTag(previousChangelogLines);
-    const commitRange = lastTag ? `${lastTag}..HEAD` : 'HEAD';
+    const commitRange = await resolveChangelogRange(previousChangelogLines);
     const commitMessagesString = await execFromRoot(`git log ${commitRange} --format=%B --first-parent -z`, { isQuiet: true });
     const repositoryUrl = await readOriginRepositoryUrl();
     const carriedMessages = await readCarriedCommitMessages(commitRange, (gitArguments) => execFromRoot(['git', ...gitArguments], { isQuiet: true }));
-    const commitMessages = commitMessagesString
+    const credits = await readPullRequestCredits({ range: commitRange, repositoryUrl, run: runCreditCommand });
+    const entries = commitMessagesString
       .split('\0')
       .filter(Boolean)
-      .flatMap((commitMessage, index) => toChangelogCommitMessages(commitMessage, carriedMessages[index] ?? []));
+      .flatMap((commitMessage, index) =>
+        toChangelogCommitMessages(commitMessage, carriedMessages[index] ?? []).map((message, messageIndex): ChangelogCommitEntry => ({
+          ...toChangelogCommitEntry(message),
+          // The first message is the landing commit's own; the ones it carries follow it.
+          credits: messageIndex === 0 ? credits[index] ?? [] : []
+        }))
+      );
 
     if (changelogStyle === 'grouped') {
-      const entries = commitMessages.map((commitMessage) => toChangelogCommitEntry(commitMessage));
       newChangeLog += `${renderGroupedChangelogSection(entries, { repositoryUrl })}\n`;
     } else {
-      for (const commitMessage of commitMessages) {
-        newChangeLog += `- ${linkTrailingIssueReferences(autolinkBareUrls(toChangelogEntry(commitMessage)), repositoryUrl)}\n`;
+      for (const entry of entries) {
+        const line = linkTrailingIssueReferences(autolinkBareUrls(toChangelogEntry(entry)), repositoryUrl);
+        newChangeLog += `- ${renderPullRequestCredits(line, entry.credits)}\n`;
       }
     }
+
+    newChangeLog += await getCreditedAuthorsSpellingDirective(credits.flat());
   } else {
     const preparedNotes = await readFile(changelogFilePath, 'utf-8');
     newChangeLog += `${replaceAll({ $string: preparedNotes, replacer: '\n', searchValue: '\r\n' }).trim()}\n`;
@@ -1910,6 +1958,33 @@ async function getChangelogSectionFindings(changelogContent: string, version: st
 }
 
 /**
+ * Builds the `cspell` directive that lets a generated section thank contributors whose logins are not words. A login is
+ * nobody's spelling mistake, and nobody is there to add it to the configuration in an unattended release, so the
+ * document itself says to ignore it. The comment is not shown in the rendered changelog.
+ *
+ * @param credits - The credits the section renders.
+ * @returns A {@link Promise} that resolves to the directive as a paragraph of its own, or an empty string when the
+ * project has no `spellcheck` or it accepts every login.
+ */
+async function getCreditedAuthorsSpellingDirective(credits: readonly PullRequestCredit[]): Promise<string> {
+  if (credits.length === 0) {
+    return '';
+  }
+
+  const packageJson = await readPackageJson();
+  if (!Object.keys(packageJson.scripts ?? {}).includes(SPELLCHECK_SCRIPT_NAME)) {
+    return '';
+  }
+
+  const findings = await spellcheckContent({
+    content: `${credits.map(({ author }) => `@${author}`).join('\n')}\n`,
+    filePath: resolvePathFromRootSafe({ path: RepoPaths.ChangelogMd })
+  });
+  const words = new Set(findings.flatMap((finding) => /\((?<word>[^()]+)\)/.exec(finding)?.groups?.['word'] ?? []));
+  return words.size === 0 ? '' : `\n<!-- cspell:ignore ${[...words].join(' ')} -->\n`;
+}
+
+/**
  * The default release assets: the project's `npm pack` tarball, written into `dist/`, and `dist/styles.css`.
  *
  * @returns The asset paths, relative to the project root.
@@ -2082,6 +2157,7 @@ async function prepareChangelog(newVersion: string, options: UpdateChangelogOpti
   assertChangelogHasNoMergeSubjects(settledChangeLog, newVersion);
   await assertChangelogHasNoForbiddenPatterns(settledChangeLog, newVersion);
   assertChangelogSectionIsReadable(settledChangeLog, newVersion);
+  await assertChangelogCreditsPullRequests(settledChangeLog, newVersion);
   return settledChangeLog;
 }
 
@@ -2106,6 +2182,17 @@ async function readPreviousChangelogLines(): Promise<string[]> {
   }
 
   return previousChangelogLines;
+}
+
+/**
+ * Resolves the commits the new changelog section describes: everything since the last released version.
+ *
+ * @param previousChangelogLines - The lines {@link readPreviousChangelogLines} returned.
+ * @returns A {@link Promise} that resolves to the revision range.
+ */
+async function resolveChangelogRange(previousChangelogLines: string[]): Promise<string> {
+  const lastTag = await resolveLastReleasedTag(previousChangelogLines);
+  return lastTag ? `${lastTag}..HEAD` : 'HEAD';
 }
 
 /**
@@ -2214,6 +2301,10 @@ async function reviewChangelog(newChangeLog: string, findings: ChangelogFinding[
   }
 }
 
+function runCreditCommand(command: readonly string[]): Promise<string> {
+  return execFromRoot([...command], { isQuiet: true });
+}
+
 /**
  * Runs the steps of a release that reach origin. A failure is rethrown with the stop report appended, and Ctrl+C
  * prints the report and exits, so either way the person running it learns what is on origin and how to resume.
@@ -2293,11 +2384,11 @@ function toBumpFloorError(bumpFloor: BumpFloor, context: BumpFloorRefusalContext
  * release links them. Only the first-parent commit's body is read, so for a merge it is the merge message that
  * has to carry them. A reference the line already shows is not repeated.
  *
- * @param commitMessage - The full commit message.
+ * @param commitEntry - The commit, as {@link toChangelogCommitEntry} read it.
  * @returns The changelog line for that commit.
  */
-function toChangelogEntry(commitMessage: string): string {
-  const { entry, references } = toChangelogCommitEntry(commitMessage);
+function toChangelogEntry(commitEntry: ChangelogCommitEntry): string {
+  const { entry, references } = commitEntry;
   return references.length === 0 ? entry : `${entry} (${references.join(', ')})`;
 }
 
