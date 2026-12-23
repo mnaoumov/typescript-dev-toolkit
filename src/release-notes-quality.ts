@@ -62,9 +62,9 @@ export function assertReleaseNotesAreReadable(text: string, what: string, remedy
  *
  * Headings, the `**Full Changelog**:` and `**npm**:` lines and bare URLs carry no reader-facing text, so a body of
  * only those is `empty`, or `compare-link-only` when one of them is a compare link. A body whose bullets are at least
- * half commit subjects (a Conventional Commits prefix, a trailing commit hash, GitHub's generated
- * `by @user in .../pull/n`) is a `raw-commit-list`, however it is grouped. A bold `**scope:**` prefix is not a commit
- * subject: it is how the grouped notes write a scope.
+ * half commit subjects (a Conventional Commits prefix, a trailing commit hash, the author and
+ * pull request GitHub generates) is a `raw-commit-list`, however it is grouped. A bold `**scope:**` prefix is not a
+ * commit subject: it is how the grouped notes write a scope.
  *
  * @param text - The body.
  * @returns The verdict.
