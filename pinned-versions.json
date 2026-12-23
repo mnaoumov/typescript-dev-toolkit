@@ -39,10 +39,10 @@
     },
     "css-what": {
       "section": "overrides",
-      "why": "Clears GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff (all css-what <8.1.0). Reached only through the docs site: astro -> svgo -> css-select 6, which declares css-what ^7.0.0, so no bump reaches the fix. css-what 8 ships an ES module build only; svgo 4 is an ES module and loads css-select's ES build, and the docs build passes on it.",
-      "check": "npm view svgo@latest dependencies.css-select",
-      "expect": "^6.0.0",
-      "manualCheck": "css-select 7 already takes css-what ^8. When the newest svgo moves to css-select 7 and astro takes that svgo, drop the override and this entry, and re-run `npm audit`."
+      "why": "Clears GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff (all css-what <8.1.0). Reached only through the docs site: astro -> svgo, which declares css-what ^7.0.0 itself and imports its stringify and parse. css-what 8 ships an ES module build only; svgo 4 is an ES module and loads it, and the docs build passes on it.",
+      "check": "npm view svgo@latest dependencies.css-what",
+      "expect": "^7.0.0",
+      "manualCheck": "When the newest svgo declares css-what ^8.1.0 or later and astro takes that svgo, drop the override and this entry, and re-run `npm audit`."
     },
     "glob": {
       "section": "overrides",
@@ -79,12 +79,12 @@
       "expect": "^10.2.5",
       "manualCheck": "Remove the override once typedoc takes minimatch 11 (TypeStrong/typedoc#3150), then reinstall and rerun npm audit and npm run docs:build."
     },
-    "dprint": {
-      "section": "dependencies",
-      "why": "Holds dprint below 0.67.1, the release GHSA-fxr8-mv7q-6p94 (critical, 2026-12-21) reports malware in: its @dprint/darwin-x64 0.67.1 binary, which npm has since removed, so 0.67.1 no longer installs on macOS x64 and npm audit fails every tree that resolves it, with no patched version. dprint pins every platform binary at its own version, so the whole dprint package stays on 0.66.3, the release before. Exact so that the dependency update leaves it alone and this entry is what re-examines it; consumers format through this copy, hoisted to their root.",
-      "check": "npm view dprint version",
-      "expect": "0.67.1",
-      "manualCheck": "A newer dprint means: check that GHSA-fxr8-mv7q-6p94 and any later advisory leave it out (`npm view @dprint/darwin-x64@<version>` resolves and `npm audit` passes on it), then move this dependency to a caret on it, drop this entry, and re-run `npm run format:check`."
+    "css-select": {
+      "section": "overrides",
+      "why": "Clears the six domutils advisories of 2026-12-22 (GHSA-42h4-gpjh-8xhf, GHSA-5pwf-qwq7-cwxj, GHSA-67qx-9g9r-35qr, GHSA-f3vc-4w2g-4762, GHSA-pvqx-4ghw-x6gp, GHSA-qx47-vpjg-465w; domutils <=4.0.2, patched in 4.1.0). Reached only through the docs site: astro -> svgo -> css-select 6, which declares domutils ^3.2.2; css-select 7 declares domutils ^4. css-select 7 is an ES module only, which svgo 4 loads, and svgo passes its own adapter, so nothing calls the isTag that domutils 4 removed. A repository that holds cheerio (webdriverio) must not copy this as a domutils override: cheerio-select breaks on domutils 4.",
+      "check": "npm view svgo@latest dependencies.css-select",
+      "expect": "^6.0.0",
+      "manualCheck": "When the newest svgo declares css-select ^7 and astro takes that svgo, drop the override and this entry, and re-run `npm audit` and `npm run docs:build`."
     }
   }
 }

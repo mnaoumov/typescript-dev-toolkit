@@ -32,7 +32,6 @@ import {
   globalIgnores
 } from 'eslint/config';
 import { existsSync } from 'node:fs';
-// eslint-disable-next-line import-x/no-rename-default -- The default export name `_default` is too confusing.
 import tseslint from 'typescript-eslint';
 
 import { RepoPaths } from '../repo-paths.ts';
