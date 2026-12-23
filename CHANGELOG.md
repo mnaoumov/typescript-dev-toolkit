@@ -1,5 +1,21 @@
 # CHANGELOG
 
+## 15.7.0
+
+This release has 1 new feature, 1 fix and 1 documentation change.
+
+### New
+
+- **version:** credit merged pull requests and their authors in the changelog
+
+### Fixed
+
+- **deps:** ship dprint 0.67.2 and admit ts-morph 29 as a peer
+
+### Documentation
+
+- **version:** keep the credit example out of the generated API links
+
 ## 15.6.0
 
 This release has 1 new feature.
