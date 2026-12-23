@@ -78,11 +78,11 @@ const KNOWN_SYMBOL_HELPER_NAME = '__knownSymbol';
 // A relative or absolute path, or a `node:` built-in: anything else names a package.
 const NON_BARE_SPECIFIER_REG_EXP = /^(?:\.|\/|node:)/;
 
-enum IdentifierUsage {
-  Binding = 'binding',
-  Member = 'member',
-  Read = 'read'
-}
+const IdentifierUsage = {
+  Binding: 'binding',
+  Member: 'member',
+  Read: 'read'
+} as const;
 
 /**
  * Options for {@link makePreprocessBanner}.
@@ -157,6 +157,8 @@ interface EsmModule {
   readonly __esModule: boolean;
   readonly default: unknown;
 }
+
+type IdentifierUsage = (typeof IdentifierUsage)[keyof typeof IdentifierUsage];
 
 /**
  * The slice of a browser global {@link getCjsImportMetaUrl} reads, optional because a non-browser host has none.

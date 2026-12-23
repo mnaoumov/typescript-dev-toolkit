@@ -408,7 +408,7 @@ interface BumpFloorRefusalContext {
  * line an earlier pre-release already chose, so what a pre-release did is read off the resulting version
  * rather than off its type. See {@link toEffectiveBumpLevel}.
  */
-type BumpLevel = VersionUpdateType.Major | VersionUpdateType.Minor | VersionUpdateType.Patch;
+type BumpLevel = typeof VersionUpdateType.Major | typeof VersionUpdateType.Minor | typeof VersionUpdateType.Patch;
 
 /**
  * One finding reported over the settled changelog section, tagged with the npm script whose check produced it.
@@ -591,17 +591,22 @@ const MERGE_SUBJECT_REG_EXP = /^Merge (?:(?:remote-tracking )?branch(?:es)? '|ta
  *
  * Aligns with npm's `npm version` increment types plus `Manual` for explicit versions.
  */
-export enum VersionUpdateType {
-  Invalid = 'invalid',
-  Major = 'major',
-  Manual = 'manual',
-  Minor = 'minor',
-  Patch = 'patch',
-  PreMajor = 'premajor',
-  PreMinor = 'preminor',
-  PrePatch = 'prepatch',
-  PreRelease = 'prerelease'
-}
+export const VersionUpdateType = {
+  Invalid: 'invalid',
+  Major: 'major',
+  Manual: 'manual',
+  Minor: 'minor',
+  Patch: 'patch',
+  PreMajor: 'premajor',
+  PreMinor: 'preminor',
+  PrePatch: 'prepatch',
+  PreRelease: 'prerelease'
+} as const;
+
+/**
+ * One of the values of the `VersionUpdateType` object.
+ */
+export type VersionUpdateType = (typeof VersionUpdateType)[keyof typeof VersionUpdateType];
 
 /**
  * The version update types a caller names directly, keyed by their name, as opposed to the two `getVersionUpdateType` derives.
@@ -2044,7 +2049,7 @@ async function getReadableReleaseNotes(newVersion: string): Promise<string> {
  * @param floorLevel - The {@link BumpLevel} required.
  * @returns Whether `level` is at least `floorLevel`.
  */
-function isBumpLevelAtLeast(level: BumpLevel, floorLevel: VersionUpdateType.Major | VersionUpdateType.Minor): boolean {
+function isBumpLevelAtLeast(level: BumpLevel, floorLevel: typeof VersionUpdateType.Major | typeof VersionUpdateType.Minor): boolean {
   return floorLevel === VersionUpdateType.Major
     ? level === VersionUpdateType.Major
     : level !== VersionUpdateType.Patch;

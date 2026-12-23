@@ -118,8 +118,11 @@ class DoNotExitTaskResult extends CliTaskResult {
  * A task result based on an exit code.
  */
 class ExitCodeTaskResult extends CliTaskResult {
-  public constructor(private readonly exitCode: number) {
+  private readonly exitCode: number;
+
+  public constructor(exitCode: number) {
     super();
+    this.exitCode = exitCode;
   }
 
   /**
@@ -138,8 +141,11 @@ class ExitCodeTaskResult extends CliTaskResult {
  * A task result based on success or failure.
  */
 class SuccessTaskResult extends CliTaskResult {
-  public constructor(private readonly _isSuccessful: boolean) {
+  private readonly _isSuccessful: boolean;
+
+  public constructor(isSuccessful: boolean) {
     super();
+    this._isSuccessful = isSuccessful;
   }
 
   /**

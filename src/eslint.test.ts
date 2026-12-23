@@ -27,12 +27,14 @@ const {
   mockCp,
   mockExecFromRoot,
   mockExistsSync,
+  mockFeatures,
   mockResolvePathFromRootSafe,
   mockResolveToolCommand
 } = vi.hoisted(() => ({
   mockCp: vi.fn(),
   mockExecFromRoot: vi.fn(),
   mockExistsSync: vi.fn<(path: string) => boolean>(),
+  mockFeatures: { typescript: true },
   mockResolvePathFromRootSafe: vi.fn<(params: ResolvePathFromRootSafeParams) => string>(),
   mockResolveToolCommand: vi.fn<(params: ResolveToolCommandParams) => string[]>()
 }));
@@ -50,6 +52,8 @@ vi.mock('./shared-config-files.ts', async (importOriginal) => ({
 vi.mock('./package-manager.ts', () => ({
   resolveToolCommand: mockResolveToolCommand
 }));
+
+vi.mock('node:process', () => ({ default: { features: mockFeatures } }));
 
 vi.mock('node:fs', async (importOriginal) => {
   const $module = await importOriginal<typeof import('node:fs')>();
@@ -110,10 +114,13 @@ const USAGE_ERROR_STDERR = dedent`
  */
 const ACCESS_VIOLATION_EXIT_CODE = 3_221_225_477;
 
+const NATIVE_CONFIG_FLAG = ['--flag', 'unstable_native_nodejs_ts_config'];
+
 const FORMATTER_PATH = '/package/assets/eslint-formatter.mjs';
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mockFeatures.typescript = true;
   vi.mocked(getSharedConfigFilePath).mockReturnValue(FORMATTER_PATH);
   mockExecFromRoot.mockResolvedValue(makeResult({}));
   mockCp.mockResolvedValue(undefined);
@@ -152,8 +159,16 @@ describe('lint', () => {
     mockExistsSync.mockReturnValue(true);
     await lint();
     await lint({ shouldFix: true });
-    expect(mockExecFromRoot.mock.calls[0]?.[0]).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH, { batchedArguments: ['.'] }]);
-    expect(mockExecFromRoot.mock.calls[1]?.[0]).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH, '--fix', { batchedArguments: ['.'] }]);
+    expect(mockExecFromRoot.mock.calls[0]?.[0]).toEqual(['eslint', ...NATIVE_CONFIG_FLAG, '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH, { batchedArguments: ['.'] }]);
+    expect(mockExecFromRoot.mock.calls[1]?.[0]).toEqual(['eslint', ...NATIVE_CONFIG_FLAG, '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH, '--fix', { batchedArguments: ['.'] }]);
+  });
+
+  it('should leave a TypeScript config to jiti on a Node that does not strip types, which refuses the flag', async () => {
+    mockExistsSync.mockReturnValue(true);
+    mockFeatures.typescript = false;
+    await lint();
+    const [command] = mockExecFromRoot.mock.calls[0] as [unknown[]];
+    expect(command).not.toContain('--flag');
   });
 
   it('should keep the warning flags out of the batched arguments, so every batch of a split command line gets them', async () => {
@@ -161,7 +176,7 @@ describe('lint', () => {
     await lint({ paths: ['a.ts', 'b.ts'] });
     const [command] = mockExecFromRoot.mock.calls[0] as [unknown[]];
     expect(command.at(-1)).toEqual({ batchedArguments: ['a.ts', 'b.ts'] });
-    expect(command.slice(0, -1)).toEqual(['eslint', '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH]);
+    expect(command.slice(0, -1)).toEqual(['eslint', ...NATIVE_CONFIG_FLAG, '--max-warnings', '0', '--no-warn-ignored', '--format', FORMATTER_PATH]);
   });
 
   it('should copy the default config it is given when no config file exists', async () => {

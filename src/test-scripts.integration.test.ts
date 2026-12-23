@@ -14,7 +14,6 @@ import {
 // This repository's own `npm test` entry, run for real: the CLI arguments after the script must reach vitest, which a
 // mocked `execFromRoot` cannot show. Until they did, `npm test -- <file> --maxWorkers=2` ran the whole suite.
 const REPOSITORY_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const JITI_CLI = join(REPOSITORY_ROOT, 'node_modules', 'jiti', 'lib', 'jiti-cli.mjs');
 const RUN_TIMEOUT_IN_MILLISECONDS = 120_000;
 
 interface TestScriptResult {
@@ -23,7 +22,7 @@ interface TestScriptResult {
 }
 
 function runTestScript(scriptArguments: string[]): TestScriptResult {
-  const result = spawnSync(process.execPath, [JITI_CLI, 'scripts/test.ts', ...scriptArguments], {
+  const result = spawnSync(process.execPath, ['scripts/test.ts', ...scriptArguments], {
     cwd: REPOSITORY_ROOT,
     encoding: 'utf-8',
     env: { ...process.env, NO_COLOR: '1' }

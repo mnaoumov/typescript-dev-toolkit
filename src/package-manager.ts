@@ -29,27 +29,32 @@ import { getRootFolder } from './root.ts';
 /**
  * A package manager that can own a project's dependency tree.
  */
-export enum PackageManager {
+export const PackageManager = {
   /**
    * The `bun` package manager.
    */
-  Bun = 'bun',
+  Bun: 'bun',
 
   /**
    * The `npm` package manager.
    */
-  Npm = 'npm',
+  Npm: 'npm',
 
   /**
    * The `pnpm` package manager.
    */
-  Pnpm = 'pnpm',
+  Pnpm: 'pnpm',
 
   /**
    * The `yarn` package manager.
    */
-  Yarn = 'yarn'
-}
+  Yarn: 'yarn'
+} as const;
+
+/**
+ * One of the values of the `PackageManager` object.
+ */
+export type PackageManager = (typeof PackageManager)[keyof typeof PackageManager];
 
 /**
  * Parameters for {@link resolveToolCommand}.

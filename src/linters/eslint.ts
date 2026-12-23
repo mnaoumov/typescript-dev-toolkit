@@ -16,6 +16,7 @@ import { getLibDebugger } from '@mnaoumov/typescript-lib/debug';
 import { basename } from '@mnaoumov/typescript-lib/path';
 import { existsSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
+import process from 'node:process';
 
 import type { ExecResult } from '../exec.ts';
 
@@ -61,6 +62,13 @@ const ESLINT_CONFIG_FILE_NAMES: readonly string[] = [
  * about the code.
  */
 const ESLINT_WARNINGS_AS_FINDINGS_ARGUMENTS: readonly string[] = ['--max-warnings', '0', '--no-warn-ignored'];
+
+/**
+ * Makes ESLint import a TypeScript configuration natively. Without the flag it goes through `jiti`, an optional peer
+ * that this package does not install. A Node that does not strip types refuses the flag, so it is passed only to one
+ * that does; an older one still needs `jiti` in the project.
+ */
+const ESLINT_NATIVE_TYPESCRIPT_CONFIG_ARGUMENTS: readonly string[] = ['--flag', 'unstable_native_nodejs_ts_config'];
 
 /**
  * What an ESLint run actually established.
@@ -233,6 +241,7 @@ export async function lint(options: LintOptions = {}): Promise<void> {
   /* v8 ignore stop */
   const result = await execFromRoot([
     ...resolveToolCommand({ tool: 'eslint' }),
+    ...(process.features.typescript ? ESLINT_NATIVE_TYPESCRIPT_CONFIG_ARGUMENTS : []),
     ...ESLINT_WARNINGS_AS_FINDINGS_ARGUMENTS,
     '--format',
     getSharedConfigFilePath(SharedConfigFile.EslintFormatter),

@@ -464,12 +464,12 @@ describe('getReleasePreflightProblems toolkit check', () => {
 
 describe('getReleaseScriptProblem', () => {
   // A consumer still on the old entry fails, and one renamed to `release` passes.
-  const OLD_ENTRY: PackageJson = { name: 'consumer', scripts: { build: 'jiti scripts/build.ts', version: 'jiti scripts/version.ts' } };
-  const RENAMED_ENTRY: PackageJson = { name: 'consumer', scripts: { build: 'jiti scripts/build.ts', release: 'jiti scripts/version.ts' } };
+  const OLD_ENTRY: PackageJson = { name: 'consumer', scripts: { build: 'node scripts/build.ts', version: 'node scripts/version.ts' } };
+  const RENAMED_ENTRY: PackageJson = { name: 'consumer', scripts: { build: 'node scripts/build.ts', release: 'node scripts/version.ts' } };
 
   it('should refuse a version script, naming release as its replacement', () => {
     expect(getReleaseScriptProblem(OLD_ENTRY)).toEqual({
-      fix: 'rename the `version` script in `package.json` to `release` (`"release": "jiti scripts/version.ts"`), and release with `npm run release`.',
+      fix: 'rename the `version` script in `package.json` to `release` (`"release": "node scripts/version.ts"`), and release with `npm run release`.',
       problem: '`package.json` still has a `version` script: npm runs it as a lifecycle hook of `npm version`, and the release entry is `release`.'
     });
   });
@@ -480,7 +480,7 @@ describe('getReleaseScriptProblem', () => {
   });
 
   it('should ask only to remove the version script when release exists beside it', () => {
-    expect(getReleaseScriptProblem({ scripts: { release: 'jiti scripts/version.ts', version: 'jiti scripts/version.ts' } })?.fix)
+    expect(getReleaseScriptProblem({ scripts: { release: 'node scripts/version.ts', version: 'node scripts/version.ts' } })?.fix)
       .toBe('remove the `version` script from `package.json`; `release` is already the release entry.');
   });
 

@@ -14,22 +14,27 @@ import { fileURLToPath } from 'node:url';
 /**
  * A shared tool file this package ships under `assets/`.
  */
-export enum SharedConfigFile {
+export const SharedConfigFile = {
   /**
    * The shared Biome configuration. A project's own `biome.json` extends it.
    */
-  Biome = 'biome.json',
+  Biome: 'biome.json',
 
   /**
    * The ESLint formatter that also prints the deprecated rules the configuration turns on.
    */
-  EslintFormatter = 'eslint-formatter.mjs',
+  EslintFormatter: 'eslint-formatter.mjs',
 
   /**
    * The shared Prettier configuration.
    */
-  Prettier = 'prettier.json'
-}
+  Prettier: 'prettier.json'
+} as const;
+
+/**
+ * One of the values of the `SharedConfigFile` object.
+ */
+export type SharedConfigFile = (typeof SharedConfigFile)[keyof typeof SharedConfigFile];
 
 const ASSETS_FOLDER = 'assets';
 

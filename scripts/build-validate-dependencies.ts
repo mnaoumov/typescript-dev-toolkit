@@ -13,7 +13,6 @@ await wrapCliTask(() =>
       '@tsconfig/strictest': 'extended by every consumer\'s tsconfig.json',
       'cspell': `${RUN_AS_COMMAND} by spellcheck and spellcheckContent`,
       'dprint': `${RUN_AS_COMMAND} by the dprint formatter`,
-      'jiti': 'runs every consumer\'s package scripts (jiti scripts/<name>.ts)',
       'prettier': `${RUN_AS_COMMAND} by the prettier formatter`,
       'svelte-check': `${RUN_AS_COMMAND} by buildCompileSvelte`,
       'svelte-preprocess': 'loaded through a variable specifier by the Svelte preprocessor fallback',

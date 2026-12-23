@@ -10,8 +10,8 @@
  *
  * It goes through `markdownlint-cli2` rather than `markdownlint`'s own string API, and that is the whole
  * point of the module. The question a caller is asking is *"would `lint:md` have failed on this text?"*, and
- * only the `markdownlint-cli2` layer knows: it is what finds `.markdownlint-cli2.mjs` (through `jiti`, for
- * the TypeScript configuration this workspace writes), merges the repository's own overrides over the shared
+ * only the `markdownlint-cli2` layer knows: it is what finds `.markdownlint-cli2.mjs` (and, through
+ * it, the TypeScript configuration it re-exports), merges the repository's own overrides over the shared
  * defaults, and loads the custom rules. Reaching for the string API means hand-rolling that resolution over
  * five configuration file formats, which is a copy of `markdownlint-cli2` that can only ever drift from it.
  */
