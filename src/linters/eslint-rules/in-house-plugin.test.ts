@@ -20,6 +20,7 @@ describe('in-house plugin', () => {
       'no-async-callback-to-unsafe-return',
       'no-child-process-shell',
       'no-direct-dispose-call',
+      'no-jsdoc-tag-in-code',
       'no-keyword-identifiers',
       'no-muted-prompt',
       'no-top-level-global',

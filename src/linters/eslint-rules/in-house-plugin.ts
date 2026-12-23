@@ -13,6 +13,7 @@ import type { ESLint } from 'eslint';
 import { noAsyncCallbackToUnsafeReturn } from './no-async-callback-to-unsafe-return.ts';
 import { noChildProcessShell } from './no-child-process-shell.ts';
 import { noDirectDisposeCall } from './no-direct-dispose-call.ts';
+import { noJsdocTagInCode } from './no-jsdoc-tag-in-code.ts';
 import { noKeywordIdentifiers } from './no-keyword-identifiers.ts';
 import { noMutedPrompt } from './no-muted-prompt.ts';
 import { noTopLevelGlobal } from './no-top-level-global.ts';
@@ -43,6 +44,7 @@ export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
   'no-async-callback-to-unsafe-return': noAsyncCallbackToUnsafeReturn,
   'no-child-process-shell': noChildProcessShell,
   'no-direct-dispose-call': noDirectDisposeCall,
+  'no-jsdoc-tag-in-code': noJsdocTagInCode,
   'no-keyword-identifiers': noKeywordIdentifiers,
   'no-muted-prompt': noMutedPrompt,
   'no-top-level-global': noTopLevelGlobal,
