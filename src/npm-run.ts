@@ -15,22 +15,27 @@ import { execFromRoot } from './root.ts';
 /**
  * The result of running an optional npm command.
  */
-export enum NpmRunOptionalResult {
+export const NpmRunOptionalResult = {
   /**
    * The command was skipped because it was not defined in the package.json scripts.
    */
-  Skipped = 'skipped',
+  Skipped: 'skipped',
 
   /**
    * The command was found and run successfully.
    */
-  Success = 'success'
-}
+  Success: 'success'
+} as const;
 
 /**
  * Options for {@link npmRunOptional}: the same as {@link NpmRunOptions}.
  */
 export type NpmRunOptionalOptions = NpmRunOptions;
+
+/**
+ * One of the values of the `NpmRunOptionalResult` object.
+ */
+export type NpmRunOptionalResult = (typeof NpmRunOptionalResult)[keyof typeof NpmRunOptionalResult];
 
 /**
  * Options for {@link npmRun} and {@link npmRunOptional}.

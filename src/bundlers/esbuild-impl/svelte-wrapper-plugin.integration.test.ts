@@ -20,6 +20,7 @@ import {
   rmSync,
   writeFileSync
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import {
   join,
@@ -104,7 +105,7 @@ describe('svelteWrapperPlugin', () => {
     const scriptPath = join(fixtureDirectory, 'build-styled.ts');
     writeFileSync(
       scriptPath,
-      `import { build } from 'esbuild';
+      `import { build } from ${JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('esbuild')).href)};
 import { svelteWrapperPlugin } from ${JSON.stringify(pathToFileURL(resolve(repoRoot, 'src/bundlers/esbuild-impl/svelte-wrapper-plugin.ts')).href)};
 
 await build({
@@ -120,10 +121,9 @@ await build({
 });
 `
     );
-    const result = spawnSync(process.execPath, [resolve(repoRoot, 'node_modules/jiti/lib/jiti-cli.mjs'), scriptPath], {
+    const result = spawnSync(process.execPath, [scriptPath], {
       cwd: repoRoot,
-      encoding: 'utf-8',
-      env: { ...process.env, NODE_PATH: resolve(repoRoot, 'node_modules') }
+      encoding: 'utf-8'
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('Styled.svelte: install `svelte-preprocess` in the project to compile scss.');

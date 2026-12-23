@@ -97,6 +97,14 @@ describe('defineEslintConfigs', () => {
     expect(findRuleEntry(configs, 'unicorn/prefer-spread')).toBe('off');
   });
 
+  it('should require erasable syntax of the scripts Node runs, and of neither their tests nor the sources', () => {
+    const { scriptFiles, testFiles } = createDefaultEslintConfigContext();
+    const guards = defineEslintConfigs().filter((config) => config.rules?.['typescript-dev-toolkit/erasable-syntax-only'] !== undefined);
+    expect(guards.map(({ files, ignores, rules }) => ({ files, ignores, rules }))).toEqual([
+      { files: scriptFiles, ignores: testFiles, rules: { 'typescript-dev-toolkit/erasable-syntax-only': 'error' } }
+    ]);
+  });
+
   it('should let the context be edited and append the custom configurations last', () => {
     const editContext = vi.fn((context: EslintConfigContext) => {
       context.sourceFiles.push('lib/**/*.ts');

@@ -10,6 +10,7 @@
 
 import type { ESLint } from 'eslint';
 
+import { erasableSyntaxOnly } from './erasable-syntax-only.ts';
 import { noAsyncCallbackToUnsafeReturn } from './no-async-callback-to-unsafe-return.ts';
 import { noChildProcessShell } from './no-child-process-shell.ts';
 import { noDirectDisposeCall } from './no-direct-dispose-call.ts';
@@ -41,6 +42,7 @@ export const IN_HOUSE_ESLINT_PLUGIN_NAME = 'typescript-dev-toolkit';
  * The generic in-house rules, keyed by their name inside {@link IN_HOUSE_ESLINT_PLUGIN_NAME}.
  */
 export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
+  'erasable-syntax-only': erasableSyntaxOnly,
   'no-async-callback-to-unsafe-return': noAsyncCallbackToUnsafeReturn,
   'no-child-process-shell': noChildProcessShell,
   'no-direct-dispose-call': noDirectDisposeCall,

@@ -13,7 +13,7 @@ import {
 // The real `markdownlint-cli2` runs here rather than a mock of it, because the only thing worth proving is the
 // thing a mock replaces: that the content is linted with the configuration `lint:md` would have used for it.
 // That is why these cases are integration tests and their unit siblings are not — the run loads this
-// repository's own TypeScript configuration through `jiti`, whose copy of the custom rule module then collides
+// repository's own TypeScript configuration through Node, whose copy of the custom rule module then collides
 // with the vite-loaded one in the v8 coverage report, and the coverage run does not include this project.
 // The repository root, whose .markdownlint-cli2.mjs the cases below rely on; a package folder has none.
 const REPOSITORY_ROOT = join(import.meta.dirname, '..');

@@ -17,6 +17,7 @@ describe('in-house plugin', () => {
 
   it('should register every generic rule', () => {
     expect(Object.keys(genericInHouseEslintRules).sort()).toEqual([
+      'erasable-syntax-only',
       'no-async-callback-to-unsafe-return',
       'no-child-process-shell',
       'no-direct-dispose-call',

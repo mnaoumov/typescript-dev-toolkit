@@ -509,20 +509,22 @@ It takes `install-command` (`npm ci`), `setup-command` (none), `sync-command` (`
 
 ## Script entry points
 
-Run the commands through `npm run` with a [jiti](https://github.com/unjs/jiti) entry point per script:
+Run the commands through `npm run` with a TypeScript entry point per script, which Node 22.18 or newer runs itself:
 
 ```json
 {
   "scripts": {
-    "build": "jiti scripts/build.ts",
-    "format": "jiti scripts/format.ts",
-    "gate": "jiti scripts/gate.ts",
-    "lint": "jiti scripts/lint.ts",
-    "release": "jiti scripts/version.ts",
-    "test": "jiti scripts/test.ts"
+    "build": "node scripts/build.ts",
+    "format": "node scripts/format.ts",
+    "gate": "node scripts/gate.ts",
+    "lint": "node scripts/lint.ts",
+    "release": "node scripts/version.ts",
+    "test": "node scripts/test.ts"
   }
 }
 ```
+
+Node erases the types and compiles nothing, so a script, and every source file it imports, can use no `enum`, parameter property or value `namespace`. The shared ESLint config reports them in `scripts/` with `typescript-dev-toolkit/erasable-syntax-only`. Type stripping is stable from Node 24.12, so the toolkit's own repositories require that version for development through `devEngines.runtime` in `package.json`.
 
 Each script wraps its command in `wrapCliTask`, which turns a thrown error into a failing exit code:
 

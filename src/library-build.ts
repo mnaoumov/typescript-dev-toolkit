@@ -180,10 +180,10 @@ const STATIC_IMPORT_REG_EXP = /from '(?<ImportPath>.+?)\.ts';/gm;
 // Capture the quote and reuse it in the replacement so both styles are rewritten.
 const DYNAMIC_IMPORT_REG_EXP = /import\((?<Quote>['"])(?<ImportPath>.+?)\.ts\k<Quote>\)/gm;
 
-enum GenerateIndexResult {
-  Skipped = 'skipped',
-  Success = 'success'
-}
+const GenerateIndexResult = {
+  Skipped: 'skipped',
+  Success: 'success'
+} as const;
 
 interface AddEnvironmentGlobalsParams {
   readonly libs: Set<string>;
@@ -214,6 +214,8 @@ interface GenerateIndexParams {
   readonly folder: string;
   readonly unmatchedPaths: Set<string>;
 }
+
+type GenerateIndexResult = (typeof GenerateIndexResult)[keyof typeof GenerateIndexResult];
 
 interface SetExportParams {
   readonly exportConditions: PackageJson.ExportConditions;

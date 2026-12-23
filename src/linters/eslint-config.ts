@@ -167,7 +167,7 @@ export function createDefaultEslintConfigContext(): EslintConfigContext {
      * `context.scriptFiles` only turns rules OFF (`import-x/no-nodejs-modules`, `unicorn/no-process-exit`), both of
      * which a script test wants as much as the script does, so the two sets compose instead of competing. Keep it that
      * way -- a rule turned ON for `scriptFiles` would land on these files too, and flat-config order, not intent,
-     * would decide which side won.
+     * would decide which side won. The one that is, `erasable-syntax-only`, ignores `context.testFiles` for that reason.
      */
     join(RepoPaths.Scripts, RepoPaths.AnyPath, RepoPaths.AnyTestTs)
   );
@@ -546,6 +546,14 @@ function getInHousePluginConfigs(context: EslintConfigContext): Linter.Config[] 
       }
     },
     {
+      // Plain `node` runs the scripts and erases their types. A script's test runs under the test runner, which compiles it.
+      files: context.scriptFiles,
+      ignores: context.testFiles,
+      rules: {
+        'typescript-dev-toolkit/erasable-syntax-only': 'error'
+      }
+    },
+    {
       files: context.testFiles,
       rules: {
         // A test hands a mock where a class instance is expected by design (a stub `Plugin`, a fake `PluginSettingTab`), so
@@ -565,7 +573,7 @@ function getNodeCompatConfigs(params: GetNodeCompatConfigsParams): Linter.Config
       files: context.sourceFiles,
       ignores: [
         ...context.testFiles,
-        // Dev-only tooling (build, lint, version) runs via `jiti` in the developer's Node environment and never ships, so the shipped source's Node floor does not apply to it.
+        // Dev-only tooling (build, lint, version) runs in the developer's own Node and never ships, so the shipped source's Node floor does not apply to it.
         ...context.scriptFiles
       ],
       plugins: {

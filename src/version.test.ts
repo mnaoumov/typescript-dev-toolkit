@@ -232,8 +232,8 @@ const MARKDOWNLINT_FINDINGS = ['CHANGELOG.md:5 error no-soft-break-in-paragraph 
 const SPELLING_FINDINGS = [`CHANGELOG.md:5:11 - Unknown word (${['lint', 'able'].join('')})`];
 // The two scripts whose checks the settled changelog is held to. A project defining neither skips both checks.
 const CHANGELOG_CHECK_SCRIPTS = {
-  'lint:md': 'jiti scripts/lint-md.ts',
-  'spellcheck': 'jiti scripts/spellcheck.ts'
+  'lint:md': 'node scripts/lint-md.ts',
+  'spellcheck': 'node scripts/spellcheck.ts'
 };
 
 beforeEach(() => {

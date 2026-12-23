@@ -8,396 +8,401 @@
 /**
  * Common file paths and patterns used by the TypeScript project tooling.
  */
-export enum RepoPaths {
+export const RepoPaths = {
   /**
   Any file or folder.
    */
-  Any = '*',
+  Any: '*',
 
   /**
   CommonJS file.
    */
-  AnyCjs = '*.cjs',
+  AnyCjs: '*.cjs',
 
   /**
   CommonJS TypeScript declaration file.
    */
-  AnyDcts = '*.d.cts',
+  AnyDcts: '*.d.cts',
 
   /**
   ESM TypeScript declaration file.
    */
-  AnyDmts = '*.d.mts',
+  AnyDmts: '*.d.mts',
 
   /**
   TypeScript declaration file.
    */
-  AnyDts = '*.d.ts',
+  AnyDts: '*.d.ts',
 
   /**
   ESM JavaScript file.
    */
-  AnyMjs = '*.mjs',
+  AnyMjs: '*.mjs',
 
   /**
   Any path recursively.
    */
-  AnyPath = '**',
+  AnyPath: '**',
 
   /**
   Any test TypeScript file.
    */
-  AnyTestTs = '*.test.ts',
+  AnyTestTs: '*.test.ts',
 
   /**
   Any TypeScript file.
    */
-  AnyTs = '*.ts',
+  AnyTs: '*.ts',
 
   /**
   Any TSX file.
    */
-  AnyTsx = '*.tsx',
+  AnyTsx: '*.tsx',
 
   /**
   Windows batch file extension.
    */
-  BatExtension = '.bat',
+  BatExtension: '.bat',
 
   /**
   Folder holding the executable shims of locally-installed packages.
    */
-  Bin = '.bin',
+  Bin: '.bin',
 
   /**
   Biome configuration file.
    */
-  BiomeJson = 'biome.json',
+  BiomeJson: 'biome.json',
 
   /**
   Biome configuration file, with comments.
    */
-  BiomeJsonc = 'biome.jsonc',
+  BiomeJsonc: 'biome.jsonc',
 
   /**
   Bun lockfile.
    */
-  BunLock = 'bun.lock',
+  BunLock: 'bun.lock',
 
   /**
   Binary bun lockfile, written by bun before v1.2.
    */
-  BunLockb = 'bun.lockb',
+  BunLockb: 'bun.lockb',
 
   /**
   Changelog file.
    */
-  ChangelogMd = 'CHANGELOG.md',
+  ChangelogMd: 'CHANGELOG.md',
 
   /**
   CommonJS folder.
    */
-  Cjs = 'cjs',
+  Cjs: 'cjs',
 
   /**
   CommonJS file extension.
    */
-  CjsExtension = '.cjs',
+  CjsExtension: '.cjs',
 
   /**
   Claude Code's worktree folder. `git worktree add` puts a second, complete checkout of the repository
   here, INSIDE the repository, which is the only reason a repo ever contains a copy of itself. Never
   source, so every linter that walks the tree has to skip it.
    */
-  ClaudeWorktrees = '.claude/worktrees',
+  ClaudeWorktrees: '.claude/worktrees',
 
   /**
   Windows command script extension.
    */
-  CommandExtension = '.cmd',
+  CommandExtension: '.cmd',
 
   /**
   Commitlint configuration file.
    */
-  CommitlintConfigTs = 'commitlint.config.ts',
+  CommitlintConfigTs: 'commitlint.config.ts',
 
   /**
   Current folder.
    */
-  CurrentFolder = '.',
+  CurrentFolder: '.',
 
   /**
   CommonJS TypeScript declaration file extension.
    */
-  DctsExtension = '.d.cts',
+  DctsExtension: '.d.cts',
 
   /**
   Distribution folder.
    */
-  Dist = 'dist',
+  Dist: 'dist',
 
   /**
-  A path to the `lib` folder within the {@link Dist} folder.
+  A path to the `lib` folder within the {@link RepoPaths.Dist} folder.
    */
-  DistLib = 'dist/lib',
+  DistLib: 'dist/lib',
 
   /**
-  A path to the `templates` folder within the {@link Dist} folder, holding the consumer-facing templates.
+  A path to the `templates` folder within the {@link RepoPaths.Dist} folder, holding the consumer-facing templates.
    */
-  DistTemplates = 'dist/templates',
+  DistTemplates: 'dist/templates',
 
   /**
   Transpiled TypeScript declaration file extension.
    */
-  DjsExtension = '.d.js',
+  DjsExtension: '.d.js',
 
   /**
   ESM TypeScript declaration file extension.
    */
-  DmtsExtension = '.d.mts',
+  DmtsExtension: '.d.mts',
 
   /**
   Obsidian configuration folder within a vault.
    */
-  DotObsidian = '.obsidian',
+  DotObsidian: '.obsidian',
 
   /**
   Dprint configuration file.
    */
-  DprintJson = 'dprint.json',
+  DprintJson: 'dprint.json',
 
   /**
   TypeScript declaration file extension.
    */
-  DtsExtension = '.d.ts',
+  DtsExtension: '.d.ts',
 
   /**
   CommonJS ESLint configuration file.
    */
-  EslintConfigCjs = 'eslint.config.cjs',
+  EslintConfigCjs: 'eslint.config.cjs',
 
   /**
   CommonJS TypeScript ESLint configuration file.
    */
-  EslintConfigCts = 'eslint.config.cts',
+  EslintConfigCts: 'eslint.config.cts',
 
   /**
   JavaScript ESLint configuration file.
    */
-  EslintConfigJs = 'eslint.config.js',
+  EslintConfigJs: 'eslint.config.js',
 
   /**
   ESM JavaScript ESLint configuration file.
    */
-  EslintConfigMjs = 'eslint.config.mjs',
+  EslintConfigMjs: 'eslint.config.mjs',
 
   /**
   ESM TypeScript ESLint configuration file.
    */
-  EslintConfigMts = 'eslint.config.mts',
+  EslintConfigMts: 'eslint.config.mts',
 
   /**
   TypeScript ESLint configuration file.
    */
-  EslintConfigTs = 'eslint.config.ts',
+  EslintConfigTs: 'eslint.config.ts',
 
   /**
   ESM JavaScript folder.
    */
-  Esm = 'esm',
+  Esm: 'esm',
 
   /**
   Windows executable extension.
    */
-  ExeExtension = '.exe',
+  ExeExtension: '.exe',
 
   /**
   CommonJS JavaScript index file.
    */
-  IndexCjs = 'index.cjs',
+  IndexCjs: 'index.cjs',
 
   /**
   CommonJS TypeScript declaration file index file.
    */
-  IndexDcts = 'index.d.cts',
+  IndexDcts: 'index.d.cts',
 
   /**
   ESM TypeScript declaration file index file.
    */
-  IndexDmts = 'index.d.mts',
+  IndexDmts: 'index.d.mts',
 
   /**
   ESM JavaScript index file.
    */
-  IndexMjs = 'index.mjs',
+  IndexMjs: 'index.mjs',
 
   /**
   TypeScript index file.
    */
-  IndexTs = 'index.ts',
+  IndexTs: 'index.ts',
 
   /**
   JavaScript file extension.
    */
-  JsExtension = '.js',
+  JsExtension: '.js',
 
   /**
   CommonJS Markdownlint CLI2 configuration file.
    */
-  MarkdownlintCli2ConfigCjs = '.markdownlint-cli2.cjs',
+  MarkdownlintCli2ConfigCjs: '.markdownlint-cli2.cjs',
 
   /**
   JSONC Markdownlint CLI2 configuration file.
    */
-  MarkdownlintCli2ConfigJsonc = '.markdownlint-cli2.jsonc',
+  MarkdownlintCli2ConfigJsonc: '.markdownlint-cli2.jsonc',
 
   /**
   ESM Markdownlint CLI2 configuration file.
    */
-  MarkdownlintCli2ConfigMjs = '.markdownlint-cli2.mjs',
+  MarkdownlintCli2ConfigMjs: '.markdownlint-cli2.mjs',
 
   /**
   YAML Markdownlint CLI2 configuration file.
    */
-  MarkdownlintCli2ConfigYaml = '.markdownlint-cli2.yaml',
+  MarkdownlintCli2ConfigYaml: '.markdownlint-cli2.yaml',
 
   /**
   CommonJS Markdownlint configuration file.
    */
-  MarkdownlintConfigCjs = '.markdownlint.cjs',
+  MarkdownlintConfigCjs: '.markdownlint.cjs',
 
   /**
   JSON Markdownlint configuration file.
    */
-  MarkdownlintConfigJson = '.markdownlint.json',
+  MarkdownlintConfigJson: '.markdownlint.json',
 
   /**
   JSONC Markdownlint configuration file.
    */
-  MarkdownlintConfigJsonc = '.markdownlint.jsonc',
+  MarkdownlintConfigJsonc: '.markdownlint.jsonc',
 
   /**
   ESM Markdownlint configuration file.
    */
-  MarkdownlintConfigMjs = '.markdownlint.mjs',
+  MarkdownlintConfigMjs: '.markdownlint.mjs',
 
   /**
   YAML Markdownlint configuration file.
    */
-  MarkdownlintConfigYaml = '.markdownlint.yaml',
+  MarkdownlintConfigYaml: '.markdownlint.yaml',
 
   /**
   YAML Markdownlint configuration file.
    */
-  MarkdownlintConfigYml = '.markdownlint.yml',
+  MarkdownlintConfigYml: '.markdownlint.yml',
 
   /**
   ESM JavaScript file extension.
    */
-  MjsExtension = '.mjs',
+  MjsExtension: '.mjs',
 
   /**
   Test mocks folder.
    */
-  Mocks = 'src/test-helpers',
+  Mocks: 'src/test-helpers',
 
   /**
   Node modules folder.
    */
-  NodeModules = 'node_modules',
+  NodeModules: 'node_modules',
 
   /**
   NPM shrinkwrap file.
    */
-  NpmShrinkwrapJson = 'npm-shrinkwrap.json',
+  NpmShrinkwrapJson: 'npm-shrinkwrap.json',
 
   /**
   Package JSON file.
    */
-  PackageJson = 'package.json',
+  PackageJson: 'package.json',
 
   /**
   NPM lockfile.
    */
-  PackageLockJson = 'package-lock.json',
+  PackageLockJson: 'package-lock.json',
 
   /**
   Pnpm lockfile.
    */
-  PnpmLockYaml = 'pnpm-lock.yaml',
+  PnpmLockYaml: 'pnpm-lock.yaml',
 
   /**
   Root folder.
    */
-  RootFolder = '/',
+  RootFolder: '/',
 
   /**
   Scripts folder.
    */
-  Scripts = 'scripts',
+  Scripts: 'scripts',
 
   /**
   Source folder.
    */
-  Src = 'src',
+  Src: 'src',
 
   /**
   Styles folder.
    */
-  Styles = 'styles',
+  Styles: 'styles',
 
   /**
   Styles CSS file.
    */
-  StylesCss = 'styles.css',
+  StylesCss: 'styles.css',
 
   /**
   Templates folder.
    */
-  Templates = 'templates',
+  Templates: 'templates',
 
   /**
   Test helpers folder.
    */
-  TestHelpers = 'test-helpers',
+  TestHelpers: 'test-helpers',
 
   /**
   Tests folder.
    */
-  Tests = '__tests__',
+  Tests: '__tests__',
 
   /**
   TypeScript configuration file.
    */
-  TsConfigJson = 'tsconfig.json',
+  TsConfigJson: 'tsconfig.json',
 
   /**
   TypeScript configuration file that validates the generated CommonJS declarations.
    */
-  TsConfigValidateDeclarationsCjsJson = 'tsconfig.validate-declarations-cjs.json',
+  TsConfigValidateDeclarationsCjsJson: 'tsconfig.validate-declarations-cjs.json',
 
   /**
   TypeScript configuration file that validates the generated ESM declarations.
    */
-  TsConfigValidateDeclarationsJson = 'tsconfig.validate-declarations.json',
+  TsConfigValidateDeclarationsJson: 'tsconfig.validate-declarations.json',
 
   /**
   TypeScript file extension.
    */
-  TsExtension = '.ts',
+  TsExtension: '.ts',
 
   /**
   Types folder.
    */
-  Types = '@types',
+  Types: '@types',
 
   /**
   Vitest configuration file.
    */
-  VitestConfigTs = 'vitest.config.ts',
+  VitestConfigTs: 'vitest.config.ts',
 
   /**
   Yarn lockfile.
    */
-  YarnLock = 'yarn.lock'
-}
+  YarnLock: 'yarn.lock'
+} as const;
+
+/**
+ * One of the values of the `RepoPaths` object.
+ */
+export type RepoPaths = (typeof RepoPaths)[keyof typeof RepoPaths];
