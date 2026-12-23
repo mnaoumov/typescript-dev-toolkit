@@ -45,6 +45,7 @@ const SITE_BASE_URL = 'https://mnaoumov.dev/typescript-lib/';
 const PAGE_URL = 'https://mnaoumov.dev/typescript-lib/p/';
 const EXTERNAL_URL = 'https://mnaoumov.dev/obsidian-lib/api/x/';
 const HTTP_OK = 200;
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_REQUEST_TIMEOUT = 408;
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -382,6 +383,36 @@ describe('collectBrokenExternalLinks (retry)', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('warns about a bot challenge at once, saying the link was not checked', async () => {
+    const { delays, retry } = createRetry();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(noop);
+    const fetchUrlStatus = sequence({ isBotChallenge: true, status: HTTP_FORBIDDEN });
+    try {
+      await expect(collectBrokenExternalLinks(new Map([[EXTERNAL_URL, PAGE_URL]]), fetchUrlStatus, 1, { retry })).resolves.toEqual([]);
+
+      expect(fetchUrlStatus).toHaveBeenCalledOnce();
+      expect(delays).toEqual([]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `WARNING: ${PAGE_URL} links to external URL ${EXTERNAL_URL} that returned HTTP 403, a bot challenge that kept the link from being checked. The link is not counted as broken.`
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('fails a plain 403 at once', async () => {
+    const { retry } = createRetry();
+    const onWarning = vi.fn<(warning: BrokenLink) => void>();
+    const fetchUrlStatus = sequence({ isBotChallenge: false, status: HTTP_FORBIDDEN });
+
+    await expect(collectBrokenExternalLinks(new Map([[EXTERNAL_URL, PAGE_URL]]), fetchUrlStatus, 1, { onWarning, retry })).resolves.toEqual([
+      { httpStatus: HTTP_FORBIDDEN, pageUrl: PAGE_URL, reason: 'external-error', targetUrl: EXTERNAL_URL }
+    ]);
+
+    expect(fetchUrlStatus).toHaveBeenCalledOnce();
+    expect(onWarning).not.toHaveBeenCalled();
   });
 
   it('waits on a real timer when no sleep is injected', async () => {

@@ -57,6 +57,7 @@ export interface AssertDocsLinksResolveParams {
   readonly siteBaseUrl: string;
 }
 
+const HTTP_FORBIDDEN_STATUS = 403;
 const EXTERNAL_LINK_TIMEOUT_IN_MILLISECONDS = 10_000;
 const EXTERNAL_LINK_CONCURRENCY = 20;
 const HTML_FILE_EXTENSION = '.html';
@@ -150,6 +151,8 @@ async function fetchUrlStatus(url: string): Promise<ExternalLinkProbeResult> {
     // serialize, turning a ~3s run into minutes.
     await response.body?.cancel();
     return {
+      // Cloudflare marks an answer it gave in the site's place this way. The markdown link check skips it too, in linkinator.
+      isBotChallenge: response.status === HTTP_FORBIDDEN_STATUS && response.headers.has('cf-mitigated'),
       retryAfterInMilliseconds: parseRetryAfterInMilliseconds(response.headers.get('retry-after'), Date.now()) ?? undefined,
       status: response.status
     };

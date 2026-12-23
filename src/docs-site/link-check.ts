@@ -86,6 +86,12 @@ export interface BrokenLink {
   readonly httpStatus?: number;
 
   /**
+   * Whether the external link answered with a bot challenge instead of its page (see
+   * {@link ExternalLinkProbeResult.isBotChallenge}).
+   */
+  readonly isBotChallenge?: boolean;
+
+  /**
    * The absolute URL of the page that contains the broken link.
    */
   readonly pageUrl: string;
@@ -106,9 +112,10 @@ export interface BrokenLink {
  */
 export interface CollectBrokenExternalLinksOptions {
   /**
-   * Receives each external link whose last answer was an HTTP `408` or `429` once its retries are spent. Such a link is
-   * not reported as broken: the server timed out or rate-limited the checker, which says nothing about whether the link
-   * exists. Defaults to printing the link with `console.warn`.
+   * Receives each external link whose last answer was an HTTP `408` or `429` once its retries are spent, and each one
+   * that answered with a bot challenge. Such a link is not reported as broken: the server timed out, rate-limited or
+   * challenged the checker, which says nothing about whether the link exists. Defaults to printing the link with
+   * `console.warn`.
    */
   readonly onWarning?: (warning: BrokenLink) => void;
 
@@ -142,6 +149,12 @@ export interface DocumentationPage {
  * What one probe of an external URL learned.
  */
 export interface ExternalLinkProbeResult {
+  /**
+   * Whether a bot protection service challenged the client before the site saw the request, so
+   * {@link ExternalLinkProbeResult.status} says nothing about the link. Such an answer is final: a retry is challenged again.
+   */
+  readonly isBotChallenge?: boolean;
+
   /**
    * How long the server asked the client to wait before asking again (its `Retry-After` header), when it said.
    */
@@ -280,11 +293,11 @@ export function applyLinkCheckSkip(targets: Map<string, string>, entries: readon
  *
  * @param targets - The unique external URL → referencing page map from {@link collectExternalTargets}.
  * @param fetchUrlStatus - Injected probe returning the HTTP status for a URL (`0` for a network failure), or an
- *   {@link ExternalLinkProbeResult} that also carries the server's `Retry-After`.
+ *   {@link ExternalLinkProbeResult} that also carries the server's `Retry-After` and whether it was a bot challenge.
  * @param concurrency - The maximum number of in-flight probes.
  * @param options - The per-host cap and the retry policy.
  * @returns Every external URL that did not return HTTP `200`, in the map's iteration order, except one whose last answer
- *   was a `408` or a `429`, which goes to {@link CollectBrokenExternalLinksOptions.onWarning} instead.
+ *   was a `408`, a `429` or a bot challenge, which goes to {@link CollectBrokenExternalLinksOptions.onWarning} instead.
  */
 export async function collectBrokenExternalLinks(
   targets: Map<string, string>,
@@ -314,10 +327,10 @@ export async function collectBrokenExternalLinks(
       const { host, index, pageUrl, url } = ensureNonNullable(probe);
       inFlightByHost.set(host, (inFlightByHost.get(host) ?? 0) + 1);
       try {
-        const httpStatus = await probeWithRetry(url, fetchUrlStatus, options.retry ?? {});
+        const { isBotChallenge = false, status: httpStatus } = await probeWithRetry(url, fetchUrlStatus, options.retry ?? {});
         if (httpStatus !== HTTP_OK_STATUS) {
-          const brokenLink: BrokenLink = { httpStatus, pageUrl, reason: 'external-error', targetUrl: url };
-          if (isUnverifiableStatus(httpStatus)) {
+          const brokenLink: BrokenLink = { httpStatus, ...(isBotChallenge && { isBotChallenge }), pageUrl, reason: 'external-error', targetUrl: url };
+          if (isBotChallenge || isUnverifiableStatus(httpStatus)) {
             onWarning(brokenLink);
           } else {
             results[index] = brokenLink;
@@ -440,7 +453,7 @@ export function formatBrokenLinks(brokenLinks: BrokenLink[]): string {
     .map((brokenLink) => {
       switch (brokenLink.reason) {
         case 'external-error': {
-          return `${brokenLink.pageUrl} links to external URL ${brokenLink.targetUrl} that returned ${describeHttpStatus(brokenLink.httpStatus)}.`;
+          return `${brokenLink.pageUrl} links to external URL ${brokenLink.targetUrl} that returned ${describeHttpStatus(brokenLink.httpStatus)}${brokenLink.isBotChallenge ? ', a bot challenge that kept the link from being checked' : ''}.`;
         }
         case 'missing-fragment': {
           return `${brokenLink.pageUrl} links to missing fragment ${brokenLink.targetUrl}.`;
@@ -570,7 +583,7 @@ async function probeWithRetry(
   url: string,
   fetchUrlStatus: (url: string) => Promise<ExternalLinkProbeResult | number>,
   retry: ExternalLinkRetryOptions
-): Promise<number> {
+): Promise<ExternalLinkProbeResult> {
   const initialDelayInMilliseconds = retry.initialDelayInMilliseconds ?? DEFAULT_EXTERNAL_LINK_RETRY_INITIAL_DELAY_IN_MILLISECONDS;
   const maxDelayInMilliseconds = retry.maxDelayInMilliseconds ?? DEFAULT_EXTERNAL_LINK_RETRY_MAX_DELAY_IN_MILLISECONDS;
   const totalBudgetInMilliseconds = retry.totalBudgetInMilliseconds ?? DEFAULT_EXTERNAL_LINK_RETRY_TOTAL_BUDGET_IN_MILLISECONDS;
@@ -579,11 +592,12 @@ async function probeWithRetry(
 
   let waitedInMilliseconds = 0;
   for (let attempt = 0;; attempt++) {
-    const probeResult = await fetchUrlStatus(url);
-    const { retryAfterInMilliseconds = 0, status } = typeof probeResult === 'number' ? { retryAfterInMilliseconds: undefined, status: probeResult } : probeResult;
+    const answer = await fetchUrlStatus(url);
+    const probeResult: ExternalLinkProbeResult = typeof answer === 'number' ? { status: answer } : answer;
+    const { isBotChallenge = false, retryAfterInMilliseconds = 0, status } = probeResult;
     const remainingInMilliseconds = totalBudgetInMilliseconds - waitedInMilliseconds;
-    if (!isTransientStatus(status) || remainingInMilliseconds <= 0) {
-      return status;
+    if (isBotChallenge || !isTransientStatus(status) || remainingInMilliseconds <= 0) {
+      return probeResult;
     }
 
     const backoffInMilliseconds = Math.min(maxDelayInMilliseconds, initialDelayInMilliseconds * BACKOFF_FACTOR ** attempt);
