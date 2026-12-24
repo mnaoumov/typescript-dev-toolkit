@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 16.0.0
+
+This release has 1 breaking change.
+
+### Breaking changes
+
+- run on Node's own type stripping and drop jiti
+
 ## 15.8.0
 
 This release has 1 new feature and 1 fix.
