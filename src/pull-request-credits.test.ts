@@ -1,4 +1,7 @@
+import { noop } from '@mnaoumov/typescript-lib/function';
 import {
+  afterEach,
+  beforeEach,
   describe,
   expect,
   it,
@@ -101,6 +104,76 @@ describe('readPullRequestCredits', () => {
     expect(run).not.toHaveBeenCalled();
     await expect(readPullRequestCredits({ range: 'HEAD', repositoryUrl: REPOSITORY_URL, run })).resolves.toEqual([]);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  describe('when GitHub refuses the GraphQL call for a rate limit', () => {
+    const REST_PAGE_SIZE = 100;
+    const RATE_LIMIT_ERROR = new Error('GraphQL: API rate limit already exceeded for user ID 1.');
+
+    function createRateLimitedRun(readPage: (page: number) => unknown[]): ReadPullRequestCreditsParams['run'] {
+      return vi.fn((command: readonly string[]) => {
+        if (command[1] === 'pr') {
+          return Promise.reject(RATE_LIMIT_ERROR);
+        }
+        if (command[0] === 'git') {
+          return Promise.resolve('a1 b1\nb1');
+        }
+        const page = command.find((argument) => argument.startsWith('page='));
+        if (page === undefined) {
+          return Promise.resolve('publisher\n');
+        }
+        const pageNumber = Number(page.replace('page=', ''));
+        return Promise.resolve(JSON.stringify(readPage(pageNumber)));
+      });
+    }
+
+    function createRestPullRequest($number: number, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+      return {
+        ...Object.fromEntries([['html_url', `${REPOSITORY_URL}/pull/${String($number)}`], ['merge_commit_sha', 'a1'], ['merged_at', '2026-01-01T00:00:00Z']]),
+        number: $number,
+        user: { login: 'some-user', type: 'User' },
+        ...overrides
+      };
+    }
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(noop);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('should read the merged ones over REST, page by page', async () => {
+      const unmerged = Array.from({ length: REST_PAGE_SIZE }, (_, index) => createRestPullRequest(REST_PAGE_SIZE + index, Object.fromEntries([['merged_at', null]])));
+      const run = createRateLimitedRun((page) =>
+        page === 1
+          ? unmerged
+          : [
+            createRestPullRequest(18),
+            createRestPullRequest(17, { user: { login: 'dependabot[bot]', type: 'Bot' } }),
+            createRestPullRequest(16, { user: { login: null, type: null } }),
+            createRestPullRequest(15, Object.fromEntries([['merge_commit_sha', null]]))
+          ]
+      );
+      await expect(readPullRequestCredits({ range: 'HEAD', repositoryUrl: REPOSITORY_URL, run })).resolves.toEqual([[CREDIT], []]);
+      expect(vi.mocked(run).mock.calls.filter(([command]) => command.includes('repos/owner/repo/pulls'))).toHaveLength(2);
+      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('read over REST'));
+    });
+
+    it('should stop at the limit the GraphQL call has', async () => {
+      const page = Array.from({ length: REST_PAGE_SIZE }, (_, index) => createRestPullRequest(index, Object.fromEntries([['merged_at', null]])));
+      const run = createRateLimitedRun(() => page);
+      await expect(readPullRequestCredits({ range: 'HEAD', repositoryUrl: REPOSITORY_URL, run })).resolves.toEqual([[], []]);
+      expect(vi.mocked(run).mock.calls.filter(([command]) => command.includes('repos/owner/repo/pulls'))).toHaveLength(10);
+    });
+
+    it('should reject when REST refuses too', async () => {
+      const run = createRateLimitedRun(() => {
+        throw new Error('HTTP 403: API rate limit exceeded');
+      });
+      await expect(readPullRequestCredits({ range: 'HEAD', repositoryUrl: REPOSITORY_URL, run })).rejects.toThrow(/Could not read the merged pull requests of owner\/repo.*HTTP 403/s);
+    });
   });
 
   it('should reject when the pull requests cannot be read', async () => {

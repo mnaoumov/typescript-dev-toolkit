@@ -75,9 +75,44 @@ interface GitHubPullRequestAuthor {
 }
 
 /**
- * How many merged pull requests are read, newest first.
+ * A pull request as `GET /repos/<owner>/<repo>/pulls` lists it, cut down by {@link REST_PULL_REQUEST_FILTER}.
+ */
+interface GitHubRestPullRequest {
+  readonly html_url: string;
+  readonly merge_commit_sha: null | string;
+  readonly merged_at: null | string;
+  readonly number: number;
+  readonly user: GitHubRestUser;
+}
+
+/**
+ * The author of a {@link GitHubRestPullRequest}, with nothing in it when the account was deleted.
+ */
+interface GitHubRestUser {
+  readonly login: null | string;
+  readonly type: null | string;
+}
+
+/**
+ * How many pull requests are read, newest first.
  */
 const PULL_REQUEST_LIMIT = 1000;
+
+/**
+ * GitHub's refusal of a call past a quota, primary or secondary.
+ */
+const RATE_LIMIT_REG_EXP = /rate limit/i;
+
+/**
+ * How many pull requests one REST page holds, the most GitHub allows.
+ */
+const REST_PAGE_SIZE = 100;
+
+/**
+ * The `jq` filter that keeps what is read of a REST pull request. It holds no quotes and no pipes, which a shell on the
+ * way to `gh` could take for its own.
+ */
+const REST_PULL_REQUEST_FILTER = 'map({html_url,merge_commit_sha,merged_at,number,user:{login:.user.login,type:.user.type}})';
 
 /**
  * Lists the credits a text does not give: it must name the pull request (`#18`, or its URL) and mention its author
@@ -150,16 +185,81 @@ export function renderPullRequestCredits(line: string, credits: readonly PullReq
   return creditedLine;
 }
 
+/**
+ * Reads the merged pull requests of a repository through `gh pr list`, and over REST when GitHub refuses that call for a
+ * rate limit. `gh pr list` is a GraphQL call, and the GraphQL quota is shared by everything signed in as the same user,
+ * while REST has a quota of its own.
+ *
+ * @param slug - The repository's `<owner>/<repo>`.
+ * @param run - Runs the command.
+ * @returns A {@link Promise} that resolves to the pull requests.
+ */
 async function readMergedPullRequests(slug: string, run: RunCreditCommand): Promise<GitHubPullRequest[]> {
   try {
-    const output = await run(['gh', 'pr', 'list', '--repo', slug, '--state', 'merged', '--limit', String(PULL_REQUEST_LIMIT), '--json', 'author,mergeCommit,number,url']);
-    return JSON.parse(output) as GitHubPullRequest[];
+    try {
+      const output = await run(['gh', 'pr', 'list', '--repo', slug, '--state', 'merged', '--limit', String(PULL_REQUEST_LIMIT), '--json', 'author,mergeCommit,number,url']);
+      return JSON.parse(output) as GitHubPullRequest[];
+    } catch (error) {
+      if (!RATE_LIMIT_REG_EXP.test(errorToString(error))) {
+        throw error;
+      }
+
+      console.warn(`GitHub refused to list the merged pull requests of ${slug} for its GraphQL rate limit, so they are read over REST.`);
+      return await readMergedPullRequestsOverRest(slug, run);
+    }
   } catch (error) {
     throw new Error(
       `Could not read the merged pull requests of ${slug}, so the release notes cannot credit their authors: ${errorToString(error)}`,
       { cause: error }
     );
   }
+}
+
+/**
+ * Reads the merged pull requests among the newest {@link PULL_REQUEST_LIMIT} closed ones. REST cannot ask for the merged
+ * ones alone.
+ *
+ * @param slug - The repository's `<owner>/<repo>`.
+ * @param run - Runs the command.
+ * @returns A {@link Promise} that resolves to the pull requests.
+ */
+async function readMergedPullRequestsOverRest(slug: string, run: RunCreditCommand): Promise<GitHubPullRequest[]> {
+  const pullRequests: GitHubPullRequest[] = [];
+  for (let page = 1; page <= PULL_REQUEST_LIMIT / REST_PAGE_SIZE; page++) {
+    const output = await run([
+      'gh',
+      'api',
+      '--method',
+      'GET',
+      `repos/${slug}/pulls`,
+      '-f',
+      'state=closed',
+      '-F',
+      `per_page=${String(REST_PAGE_SIZE)}`,
+      '-F',
+      `page=${String(page)}`,
+      '--jq',
+      REST_PULL_REQUEST_FILTER
+    ]);
+    const restPullRequests = JSON.parse(output) as GitHubRestPullRequest[];
+    for (const { html_url: url, merge_commit_sha: oid, merged_at: mergedAt, number: $number, user } of restPullRequests) {
+      if (mergedAt !== null && oid !== null && user.login !== null) {
+        pullRequests.push({
+          // eslint-disable-next-line camelcase -- The name `gh pr list` gives the field.
+          author: { is_bot: user.type === 'Bot', login: user.login },
+          mergeCommit: { oid },
+          number: $number,
+          url
+        });
+      }
+    }
+
+    if (restPullRequests.length < REST_PAGE_SIZE) {
+      break;
+    }
+  }
+
+  return pullRequests;
 }
 
 /**

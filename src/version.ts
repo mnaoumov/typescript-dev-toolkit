@@ -42,7 +42,10 @@ import type {
   ChangelogStyle
 } from './changelog-grouping.ts';
 import type { PackageLockJson } from './npm.ts';
-import type { PullRequestCredit } from './pull-request-credits.ts';
+import type {
+  PullRequestCredit,
+  ReadPullRequestCreditsParams
+} from './pull-request-credits.ts';
 
 import {
   CHANGELOG_STYLES,
@@ -431,6 +434,16 @@ interface ChangelogFinding {
 }
 
 /**
+ * The {@link UpdateChangelogOptions} with what the composition reads its contributors through.
+ */
+interface ComposeChangelogOptions extends UpdateChangelogOptions {
+  /**
+   * Reads the credits of the commits being released, one reader per release (see {@link createReleaseCreditsReader}).
+   */
+  readonly readCredits: ReadReleaseCredits;
+}
+
+/**
  * Parameters for {@link editReleaseFiles}.
  */
 interface EditReleaseFilesParams {
@@ -485,6 +498,16 @@ interface ForcingCommit {
    */
   readonly subject: string;
 }
+
+/**
+ * Reads the credits of the pull requests each first-parent commit being released landed.
+ */
+type ReadReleaseCredits = (scope: ReleaseCreditsScope) => Promise<PullRequestCredit[][]>;
+
+/**
+ * The commits a release credits, and the repository whose pull requests they came from.
+ */
+type ReleaseCreditsScope = Pick<ReadPullRequestCreditsParams, 'range' | 'repositoryUrl'>;
 
 /**
  * A `BREAKING CHANGE:` footer, in both spellings Conventional Commits allows.
@@ -1228,7 +1251,7 @@ export function toUpdateVersionOptions(values: VersionArgumentValues): UpdateVer
  * @returns A {@link Promise} that resolves when the changelog update is complete.
  */
 export async function updateChangelog(newVersion: string, options: UpdateChangelogOptions = {}): Promise<void> {
-  await writeChangelog(await prepareChangelog(newVersion, options));
+  await writeChangelog(await prepareChangelog(newVersion, { ...options, readCredits: createReleaseCreditsReader() }));
 }
 
 /**
@@ -1314,7 +1337,9 @@ export async function updateVersion(versionUpdateType?: string, options: UpdateV
   await assertVersionUpdateTypeMeetsBumpFloor(versionUpdateType);
   // Same placement, same reason: a changelog section nobody will review is fully known before the gate, and a subject it
   // fails on is already pushed, so learning that after the preflight only costs the preflight.
-  await assertNonInteractiveChangelogIsPublishable(versionUpdateType, { changelogFilePath, changelogStyle, shouldEditChangelog });
+  // It reads the credits in every case, and the changelog step below reuses them.
+  const readCredits = createReleaseCreditsReader();
+  await assertNonInteractiveChangelogIsPublishable(versionUpdateType, { changelogFilePath, changelogStyle, readCredits, shouldEditChangelog });
   // Same placement, same reason: the branch, origin, the tag and gh's access are known now, and each used to surface
   // only at the push or at `gh release create`, after the gate and sometimes after the release was already public.
   await assertReleasePreflight({
@@ -1348,6 +1373,7 @@ export async function updateVersion(versionUpdateType?: string, options: UpdateV
   const newChangeLog = await prepareChangelog(newVersion, {
     changelogFilePath,
     changelogStyle,
+    readCredits,
     shouldEditChangelog
   });
 
@@ -1467,14 +1493,11 @@ export function validate(versionUpdateType: string): void {
  *
  * @param changelogContent - The full composed `CHANGELOG.md` content.
  * @param version - The version whose section is about to be published.
+ * @param readCredits - Reads the credits.
  * @returns A {@link Promise} that resolves when every contributor is credited.
  */
-async function assertChangelogCreditsPullRequests(changelogContent: string, version: string): Promise<void> {
-  const credits = await readPullRequestCredits({
-    range: await resolveChangelogRange(await readPreviousChangelogLines()),
-    repositoryUrl: await readOriginRepositoryUrl(),
-    run: runCreditCommand
-  });
+async function assertChangelogCreditsPullRequests(changelogContent: string, version: string, readCredits: ReadReleaseCredits): Promise<void> {
+  const credits = await readCredits(await resolveReleaseCreditsScope());
   const missing = findMissingPullRequestCredits(extractChangelogSection(changelogContent, version), credits.flat());
   if (missing.length === 0) {
     return;
@@ -1603,21 +1626,23 @@ function assertChangelogStepIsNonBlocking(changelogFilePath: string | undefined,
  * Without an interactive review (`--no-changelog-editing`, or `--changelog-file`), the new section is fully decided
  * by what is already committed, so every check `prepareChangelog` would throw on can be answered in seconds. A
  * release once passed its whole 25-minute preflight and was then refused by `lint:md` over a pushed commit subject
- * it could have named at the start. With a review due, nothing is checked here, because the author can still fix
- * a finding in the editor.
+ * it could have named at the start. With a review due, no text is checked here, because the author can still fix
+ * a finding in the editor. The credits are read all the same, so GitHub refusing them stops the release now and not
+ * after the gate.
  *
  * @param versionUpdateType - The requested version update type.
  * @param options - Where the section body comes from and whether the interactive review was asked for.
  * @returns A {@link Promise} that resolves when the section would pass, and rejects naming what it fails on.
  */
-async function assertNonInteractiveChangelogIsPublishable(versionUpdateType: string, options: UpdateChangelogOptions): Promise<void> {
-  const { changelogFilePath, changelogStyle, shouldEditChangelog = true } = options;
+async function assertNonInteractiveChangelogIsPublishable(versionUpdateType: string, options: ComposeChangelogOptions): Promise<void> {
+  const { changelogFilePath, readCredits, shouldEditChangelog = true } = options;
   if (isChangelogReviewDue(changelogFilePath, shouldEditChangelog)) {
+    await readCredits(await resolveReleaseCreditsScope());
     return;
   }
 
   const newVersion = await getNewVersion(versionUpdateType);
-  const changelog = await composeChangelogNobodyReviews(newVersion, changelogFilePath, changelogStyle);
+  const changelog = await composeChangelogNobodyReviews(newVersion, options);
   const findings = await getChangelogSectionFindings(changelog, newVersion);
   if (findings.length > 0) {
     throw toChangelogFindingsError(findings, newVersion);
@@ -1626,7 +1651,7 @@ async function assertNonInteractiveChangelogIsPublishable(versionUpdateType: str
   assertChangelogHasNoMergeSubjects(changelog, newVersion);
   await assertChangelogHasNoForbiddenPatterns(changelog, newVersion);
   assertChangelogSectionIsReadable(changelog, newVersion);
-  await assertChangelogCreditsPullRequests(changelog, newVersion);
+  await assertChangelogCreditsPullRequests(changelog, newVersion, readCredits);
 }
 
 function assertNotDryRun(shouldDryRun: boolean): void {
@@ -1721,11 +1746,11 @@ async function closeReleasedIssuesSafely(newVersion: string, shouldClose: boolea
  * prepared notes, above the previous sections — without reviewing, checking or writing it.
  *
  * @param newVersion - The new version number the changelog section is written for.
- * @param changelogFilePath - The prepared notes, when the release was given them.
- * @param changelogStyle - How a section generated from the commit messages is laid out.
+ * @param options - The {@link ComposeChangelogOptions} saying where the section body comes from and how it is laid out.
  * @returns A {@link Promise} that resolves to the composed content.
  */
-async function composeChangelog(newVersion: string, changelogFilePath: string | undefined, changelogStyle: ChangelogStyle = 'grouped'): Promise<string> {
+async function composeChangelog(newVersion: string, options: ComposeChangelogOptions): Promise<string> {
+  const { changelogFilePath, changelogStyle = 'grouped', readCredits } = options;
   const previousChangelogLines = await readPreviousChangelogLines();
 
   let newChangeLog = `# CHANGELOG\n\n## ${newVersion}\n\n`;
@@ -1735,7 +1760,7 @@ async function composeChangelog(newVersion: string, changelogFilePath: string | 
     const commitMessagesString = await execFromRoot(`git log ${commitRange} --format=%B --first-parent -z`, { isQuiet: true });
     const repositoryUrl = await readOriginRepositoryUrl();
     const carriedMessages = await readCarriedCommitMessages(commitRange, (gitArguments) => execFromRoot(['git', ...gitArguments], { isQuiet: true }));
-    const credits = await readPullRequestCredits({ range: commitRange, repositoryUrl, run: runCreditCommand });
+    const credits = await readCredits({ range: commitRange, repositoryUrl });
     const entries = commitMessagesString
       .split('\0')
       .filter(Boolean)
@@ -1784,17 +1809,12 @@ async function composeChangelog(newVersion: string, changelogFilePath: string | 
  * only the new section is touched, never a published one.
  *
  * @param newVersion - The new version number the changelog section is written for.
- * @param changelogFilePath - The prepared notes, when the release was given them.
- * @param changelogStyle - How a section generated from the commit messages is laid out.
+ * @param options - The {@link ComposeChangelogOptions} saying where the section body comes from and how it is laid out.
  * @returns A {@link Promise} that resolves to the composed content.
  */
-async function composeChangelogNobodyReviews(
-  newVersion: string,
-  changelogFilePath: string | undefined,
-  changelogStyle: ChangelogStyle | undefined
-): Promise<string> {
-  const changelog = await composeChangelog(newVersion, changelogFilePath, changelogStyle);
-  if (changelogFilePath !== undefined) {
+async function composeChangelogNobodyReviews(newVersion: string, options: ComposeChangelogOptions): Promise<string> {
+  const changelog = await composeChangelog(newVersion, options);
+  if (options.changelogFilePath !== undefined) {
     return changelog;
   }
 
@@ -1815,6 +1835,29 @@ async function composeChangelogNobodyReviews(
   console.warn(`Fixed ${String(fixCount)} markdownlint finding(s) in the generated ${newVersion} changelog section, so it differs from the commit subjects.`);
   const heading = `## ${newVersion}\n\n`;
   return changelog.replace(`${heading}${section}`, () => `${heading}${extractChangelogSection(content, newVersion)}`);
+}
+
+/**
+ * Creates the reader of the credits a release gives. It asks GitHub once and answers from that read for as long as
+ * `HEAD`, the released range and `origin` stay what they were.
+ *
+ * The credits are needed before the gate, to check the section, and again after it, to write the section. When the
+ * second need asked GitHub again, a rate limit reached in between threw away every check that had passed.
+ *
+ * @returns The reader.
+ */
+function createReleaseCreditsReader(): ReadReleaseCredits {
+  const creditsByState = new Map<string, PullRequestCredit[][]>();
+  return async ({ range, repositoryUrl }) => {
+    if (repositoryUrl === null) {
+      return [];
+    }
+
+    const state = [await execFromRoot(['git', 'rev-parse', 'HEAD'], { isQuiet: true }), range, repositoryUrl].join('\n');
+    const credits = creditsByState.get(state) ?? await readPullRequestCredits({ range, repositoryUrl, run: runCreditCommand });
+    creditsByState.set(state, credits);
+    return credits;
+  };
 }
 
 function describeBranch(branch: string): string {
@@ -2118,19 +2161,19 @@ function parseIssueReferenceLine(line: string): IssueReference[] | null {
  * belonging to somebody who did not write it.
  *
  * @param newVersion - The new version number the changelog section is written for.
- * @param options - The {@link UpdateChangelogOptions} controlling where the section body comes from.
+ * @param options - The {@link ComposeChangelogOptions} controlling where the section body comes from.
  * @returns A {@link Promise} that resolves to the settled `CHANGELOG.md` content.
  */
-async function prepareChangelog(newVersion: string, options: UpdateChangelogOptions): Promise<string> {
+async function prepareChangelog(newVersion: string, options: ComposeChangelogOptions): Promise<string> {
   const {
     changelogFilePath,
-    changelogStyle,
+    readCredits,
     shouldEditChangelog = true
   } = options;
   const isReviewDue = isChangelogReviewDue(changelogFilePath, shouldEditChangelog);
   const newChangeLog = isReviewDue
-    ? await composeChangelog(newVersion, changelogFilePath, changelogStyle)
-    : await composeChangelogNobodyReviews(newVersion, changelogFilePath, changelogStyle);
+    ? await composeChangelog(newVersion, options)
+    : await composeChangelogNobodyReviews(newVersion, options);
   let settledChangeLog = newChangeLog;
   let findings: ChangelogFinding[] = [];
 
@@ -2165,7 +2208,7 @@ async function prepareChangelog(newVersion: string, options: UpdateChangelogOpti
   assertChangelogHasNoMergeSubjects(settledChangeLog, newVersion);
   await assertChangelogHasNoForbiddenPatterns(settledChangeLog, newVersion);
   assertChangelogSectionIsReadable(settledChangeLog, newVersion);
-  await assertChangelogCreditsPullRequests(settledChangeLog, newVersion);
+  await assertChangelogCreditsPullRequests(settledChangeLog, newVersion, readCredits);
   return settledChangeLog;
 }
 
@@ -2258,6 +2301,18 @@ async function resolveReleaseAssetPaths(getPaths: () => Promise<string[]>, shoul
     }
     return isExists;
   });
+}
+
+/**
+ * Resolves what {@link ReadReleaseCredits} reads for the release being cut, where no composition has resolved it.
+ *
+ * @returns A {@link Promise} that resolves to the scope.
+ */
+async function resolveReleaseCreditsScope(): Promise<ReleaseCreditsScope> {
+  return {
+    range: await resolveChangelogRange(await readPreviousChangelogLines()),
+    repositoryUrl: await readOriginRepositoryUrl()
+  };
 }
 
 /**

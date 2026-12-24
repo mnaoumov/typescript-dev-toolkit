@@ -2769,6 +2769,61 @@ describe('updateVersion', () => {
     );
   });
 
+  describe('the credits of the contributors', () => {
+    function setupCreditMocks(readHead: () => string = () => START_SHA): () => string[] {
+      setupFullMocks();
+      stubPassThroughReview();
+      const fullImplementation = mockExecFromRoot.getMockImplementation() as ExecImplementation;
+      const events: string[] = [];
+      mockNpmRunOptional.mockImplementation(() => {
+        events.push('gate');
+        return noopAsync();
+      });
+      mockExecFromRoot.mockImplementation((command: string | string[]) => {
+        const commandString = Array.isArray(command) ? command.join(' ') : command;
+        if (commandString.startsWith('gh pr list')) {
+          events.push('credits');
+          return Promise.resolve('[]');
+        }
+        switch (commandString) {
+          case 'git config --get remote.origin.url': {
+            return Promise.resolve('https://github.com/owner/repo.git');
+          }
+          case 'git log --format=%H %P HEAD': {
+            return Promise.resolve(START_SHA);
+          }
+          case 'git log HEAD --format=%B --first-parent -z': {
+            return Promise.resolve('fix: a bug\n\0');
+          }
+          case 'git rev-parse HEAD': {
+            return Promise.resolve(readHead());
+          }
+          default: {
+            return fullImplementation(command);
+          }
+        }
+      });
+      return () => events.filter((eventName, index) => eventName !== events[index - 1]);
+    }
+
+    it.each([true, false])('should be read once, before the checks, with shouldEditChangelog: %s', async (shouldEditChangelog) => {
+      const getEvents = setupCreditMocks();
+      await updateVersion('patch', { shouldEditChangelog });
+      expect(getEvents()).toEqual(['credits', 'gate']);
+      expect(mockExecFromRoot.mock.calls.filter(([command]: unknown[]) => Array.isArray(command) && command[1] === 'pr')).toHaveLength(1);
+    });
+
+    it('should be read again when HEAD moved during the checks', async () => {
+      let headReadCount = 0;
+      const getEvents = setupCreditMocks(() => {
+        headReadCount++;
+        return headReadCount === 1 ? SIDE_BRANCH_SHA : START_SHA;
+      });
+      await updateVersion('patch');
+      expect(getEvents()).toEqual(['credits', 'gate', 'credits']);
+    });
+  });
+
   it('should skip the interactive changelog review when shouldEditChangelog is false', async () => {
     setupFullMocks();
     await updateVersion('patch', { shouldEditChangelog: false });
