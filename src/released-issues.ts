@@ -28,6 +28,7 @@ import {
   getOptionalNamedGroup
 } from '@mnaoumov/typescript-lib/reg-exp';
 
+import { expandContinuedIssueReferences } from './continued-issue-references.ts';
 import { execFromRoot } from './root.ts';
 
 /**
@@ -184,7 +185,8 @@ export async function closeReleasedIssues(params: CloseReleasedIssuesParams): Pr
  * a closing keyword.
  *
  * Three forms count: a bare `#12`, `<owner>/<name>#12`, and the repository's `issues/12` or `pull/12` URL. A bare
- * `#12` glued to a preceding token (`other#12`, `other/repo#12`, `&#12`) does not. A mention is closing when
+ * `#12` glued to a preceding token (`other#12`, `other/repo#12`, `&#12`) does not, and neither does one that continues
+ * another repository's list (the `#13` of `other/repo#12, #13`). A mention is closing when
  * GitHub's own closing keyword precedes it directly: `close`, `closes`, `closed`, `fix`, `fixes`, `fixed`,
  * `resolve`, `resolves` or `resolved`, in any case, optionally followed by a colon.
  *
@@ -201,7 +203,7 @@ export function getIssueReferences(params: GetIssueReferencesParams): IssueRefer
   const closingFlagByNumber = new Map<number, boolean>();
 
   for (const commitMessage of commitMessages) {
-    for (const match of commitMessage.matchAll(regExp)) {
+    for (const match of expandContinuedIssueReferences(commitMessage).matchAll(regExp)) {
       const $number = Number(
         getOptionalNamedGroup(match, 'urlNumber') ?? getOptionalNamedGroup(match, 'slugNumber') ?? getOptionalNamedGroup(match, 'bareNumber')
       );

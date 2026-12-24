@@ -50,6 +50,7 @@ import {
   renderGroupedChangelogSection,
   selectOutrankingEntries
 } from './changelog-grouping.ts';
+import { expandContinuedIssueReferences } from './continued-issue-references.ts';
 import {
   findForbiddenPatternMatches,
   FORBIDDEN_PATTERNS_FILE_ENV_VARIABLE,
@@ -1152,9 +1153,10 @@ export function toChangelogCommitEntry(commitMessage: string): ChangelogCommitEn
   const bodyLines = lines.slice(1);
   const liftedLine = MERGE_SUBJECT_REG_EXP.test(subject) ? bodyLines.find((line) => !parseIssueReferenceLine(line)) : undefined;
   const entry = liftedLine ?? subject;
+  const expandedEntry = expandContinuedIssueReferences(entry);
   const references = new Set<string>();
   for (const reference of bodyLines.flatMap((line) => parseIssueReferenceLine(line) ?? [])) {
-    if (reference.spellings.every((spelling) => !new RegExp(String.raw`(?<![\w/])${escapeRegExp(spelling)}(?!\d)`).test(entry))) {
+    if (reference.spellings.every((spelling) => !new RegExp(String.raw`(?<![\w/])${escapeRegExp(spelling)}(?!\d)`).test(expandedEntry))) {
       references.add(reference.rendered);
     }
   }
@@ -2072,12 +2074,13 @@ function isChangelogReviewDue(changelogFilePath: string | undefined, shouldEditC
  *
  * A cross-repository reference is rendered as its URL rather than as `owner/repo#n`: GitHub shows the URL as the
  * same short link, and the spellchecker the changelog section is held to skips a URL but not a repository name.
+ * A bare `#n` that continues its list (`owner/repo#1, #2`) names an issue of the same repository.
  *
  * @param line - One line of a commit body.
  * @returns The references, or `null` when the line is not a reference line or holds anything but references.
  */
 function parseIssueReferenceLine(line: string): IssueReference[] | null {
-  const referencesText = ISSUE_REFERENCE_LINE_REG_EXP.exec(line.trim())?.groups?.['references'];
+  const referencesText = ISSUE_REFERENCE_LINE_REG_EXP.exec(expandContinuedIssueReferences(line.trim()))?.groups?.['references'];
   if (referencesText?.replaceAll(ISSUE_REFERENCE_REG_EXP, '').replaceAll(/\band\b|[\s,]/g, '') !== '') {
     return null;
   }

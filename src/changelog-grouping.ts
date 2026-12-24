@@ -12,6 +12,7 @@
 
 import type { PullRequestCredit } from './pull-request-credits.ts';
 
+import { expandContinuedIssueReferences } from './continued-issue-references.ts';
 import { renderPullRequestCredits } from './pull-request-credits.ts';
 
 /**
@@ -272,7 +273,8 @@ export function isConventionalChangelogEntry(entry: string): boolean {
  * Only a parenthesized list made of references alone at the end of the line is touched (`- fix: x (#10, <https://...>)`,
  * or the `(#12)` a squash merge appends to its subject), and each such list right before it. In it a bare `#n` becomes `[#n](<repository>/issues/n)`, and an
  * `owner/repo#n` becomes `<https://github.com/owner/repo/issues/n>`, the form the changelog already uses for another
- * repository, because the spellchecker skips a URL but not a repository name. A URL or a link stays as it is, so the
+ * repository, because the spellchecker skips a URL but not a repository name. A bare `#n` that continues such a
+ * reference's list (`owner/repo#1, #2`) is an issue of that repository too. A URL or a link stays as it is, so the
  * function can run over a line twice. `/issues/<n>` is right for a pull request or a discussion too: GitHub redirects
  * it to the thread.
  *
@@ -289,7 +291,7 @@ export function linkTrailingIssueReferences(line: string, repositoryUrl: null | 
 
   const baseUrl = repositoryUrl?.replace(/\/+$/, '');
   // The regular expression's `head` and `references` groups are not optional, so a match always fills them.
-  const references = String(groups['references']).split(', ').map((reference) => {
+  const references = expandContinuedIssueReferences(String(groups['references'])).split(', ').map((reference) => {
     const bareNumber = BARE_ISSUE_REFERENCE_REG_EXP.exec(reference)?.groups?.['number'];
     if (bareNumber !== undefined) {
       return baseUrl ? `[#${bareNumber}](${baseUrl}/issues/${bareNumber})` : reference;
