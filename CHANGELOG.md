@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 16.1.1
+
+This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Fixed
+
+- **docs-site:** load docs-site-commands without ts-morph
+
 ## 16.1.0
 
 This release has 1 new feature and 1 fix.
