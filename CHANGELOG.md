@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 16.1.0
+
+This release has 1 new feature and 1 fix.
+
+### New
+
+- **check-dependencies:** fail on scripts still run through jiti
+
+### Fixed
+
+- **release:** read a bare number continuing another repository's issue list as that repository's
+
 ## 16.0.0
 
 This release has 1 breaking change.
