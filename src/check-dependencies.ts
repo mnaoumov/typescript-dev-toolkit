@@ -17,6 +17,8 @@
  *   defines one gets `--ignore-scripts`. That flag also empties npm's blocked install-scripts warning, so for such a
  *   folder the blocked scripts are read from `npm install-scripts ls` instead, which reads `node_modules`: with no
  *   `node_modules` there, that half is reported as not checked, never as a pass.
+ * - **Scripts run through `jiti`.** An npm script, a workflow or a config file that runs `jiti` fails the check, because
+ *   Node runs TypeScript itself and this package brings no `jiti`. No exception covers it.
  * - **Exceptions are never silent.** An entry of {@link DEPENDENCY_CHECK_EXCEPTIONS_FILE_NAME} names one advisory id,
  *   or a piece of one warning's text, with the reason and an expiry date. An expired entry no longer covers anything,
  *   so its finding fails again, and a live entry that covers no finding fails too, so a stale one cannot linger after
@@ -38,6 +40,7 @@ import process from 'node:process';
 
 import { exec } from './exec.ts';
 import { getNonIgnoredFiles } from './git.ts';
+import { findJitiUsages } from './jiti-usage.ts';
 import { getRootFolder } from './root.ts';
 
 /**
@@ -294,6 +297,11 @@ export interface FormatDependencyCheckProblemsParams {
    * The folders whose blocked install scripts could not be read, with the reason.
    */
   readonly installScriptsNotChecked?: readonly string[];
+
+  /**
+   * What still runs `jiti`, one line per folder.
+   */
+  readonly jitiUsages?: readonly string[];
 }
 
 /**
@@ -352,6 +360,7 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
 
   const couldNotCheck: string[] = [];
   const installScriptsNotChecked: string[] = [];
+  const jitiUsages: string[] = [];
   const findings: DependencyCheckFinding[] = [];
 
   for (const folder of await findPackageLockFolders(root)) {
@@ -370,6 +379,11 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
       findings.push(...report.advisories.map((advisory) => ({ advisory, folder })));
     }
 
+    const folderJitiUsages = await findJitiUsages(cwd);
+    if (folderJitiUsages.length > 0) {
+      jitiUsages.push(`${toFolderLabel(folder)}: ${folderJitiUsages.join('; ')}`);
+    }
+
     const installWarnings = await readInstallWarnings(cwd);
     findings.push(...installWarnings.warnings.map((warning) => ({ folder, warning })));
     if (installWarnings.installScriptsNotCheckedReason !== null) {
@@ -384,7 +398,8 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
       findings,
       today: options.today ?? new Date()
     }),
-    installScriptsNotChecked
+    installScriptsNotChecked,
+    jitiUsages
   });
   if (message !== '') {
     throw new Error(message);
@@ -483,7 +498,7 @@ export async function findPackageLockFolders(root: string): Promise<string[]> {
  * @returns The message.
  */
 export function formatDependencyCheckProblems(params: FormatDependencyCheckProblemsParams): string {
-  const { couldNotCheck, evaluated, installScriptsNotChecked = [] } = params;
+  const { couldNotCheck, evaluated, installScriptsNotChecked = [], jitiUsages = [] } = params;
   const sections: string[] = [];
 
   const uncoveredAdvisories = evaluated.uncovered.filter((finding) => isAdvisoryFinding(finding));
@@ -536,6 +551,14 @@ export function formatDependencyCheckProblems(params: FormatDependencyCheckProbl
       'Could not check the blocked install scripts, so this is neither a finding nor a pass:',
       ...installScriptsNotChecked.map((line) => `  ${line}`),
       'Run `npm ci` in each folder named, then run the check again.'
+    ].join('\n'));
+  }
+
+  if (jitiUsages.length > 0) {
+    sections.push([
+      '`jiti` still runs TypeScript that Node runs itself:',
+      ...jitiUsages.map((line) => `  ${line}`),
+      'Write `node <file>.ts` instead of `jiti <file>.ts`, and import a `.ts` config directly instead of through `createJiti`.'
     ].join('\n'));
   }
 

@@ -521,6 +521,15 @@ describe('assertCleanDependencies', () => {
     await expect(assertCleanDependencies({ today: TODAY })).rejects.toThrow(/npm warns 1 time\(s\) during install:\n {2}nested: install-scripts 2 packages[^\n]*\n {4}install-scripts {3}dprint/);
   });
 
+  it('should fail on a package that runs a script through jiti, naming the folder and the script', async () => {
+    answer({ audit: {} });
+    await mkdir(join(root, 'nested'));
+    await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { build: 'node scripts/build.ts' } }));
+    await writeFile(join(root, 'nested/package.json'), JSON.stringify({ scripts: { build: 'jiti scripts/build.ts' } }));
+
+    await expect(assertCleanDependencies({ cwd: root, today: TODAY })).rejects.toThrow(/^`jiti` still runs .*\n {2}nested: package\.json scripts build\n/);
+  });
+
   it('should pass a warning a live exception covers', async () => {
     answer({ audit: {}, dryRun: { nested: result(DRY_RUN_WITH_PEER_OVERRIDES) } });
     await writeFile(
