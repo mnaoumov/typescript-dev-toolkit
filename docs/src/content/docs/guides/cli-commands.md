@@ -309,6 +309,8 @@ await wrapCliTask(() => assertCleanDependencies());
 
 Add it as the `check:dependencies` script. The gate, and so the release preflight and CI, run it first, and run every later step under `--throw-deprecation`. A project opts in by adding the script once its current findings are cleared, so no project turns red the day it updates the toolkit.
 
+The check also fails when an npm script, a config file at the top of the package or a GitHub workflow still runs `jiti`. Node runs a `.ts` file itself, so write `node scripts/build.ts` instead of `jiti scripts/build.ts`.
+
 Decide each blocked install script with `npm install-scripts approve <package>` or `npm install-scripts deny <package>`, which writes `allowScripts` in `package.json`.
 
 A finding that nothing on your side can fix yet, such as an advisory with no patched release, goes into `dependency-check-exceptions.json` at the repository root. Each entry names one advisory id or a piece of one warning's text, why it is let through, and the last day it applies:
