@@ -1528,6 +1528,16 @@ describe('updateChangelog', () => {
       name: 'every reference of a line once, a bare number as written'
     },
     {
+      expected: '- fix: tidy the parser (<https://github.com/owner/consumer/issues/1>, <https://github.com/owner/consumer/issues/2>, #3)',
+      message: 'fix: tidy the parser\n\nRefs owner/consumer#1, #2\nFixes #3\0',
+      name: 'a bare number continuing an owner/repo#n list as an issue of that repository'
+    },
+    {
+      expected: '- fix: tidy the parser (<https://github.com/owner/consumer/issues/1>, <https://github.com/owner/consumer/issues/2>) (#2)',
+      message: 'fix: tidy the parser (owner/consumer#1, #2)\n\nRefs owner/consumer#2\nFixes #2\0',
+      name: 'a number the subject shows only for another repository, and not the one it does show'
+    },
+    {
       expected: '- fix: re #4 (#40)',
       message: 'fix: re #4\n\nRefs #4\nCloses #40\0',
       name: 'only the references the subject does not already show'

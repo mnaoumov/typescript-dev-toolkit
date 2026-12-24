@@ -137,6 +137,20 @@ describe('getIssueReferences', () => {
     })).toEqual([]);
   });
 
+  it('should ignore a bare number continuing a list of another repository', () => {
+    expect(getIssueReferences({
+      commitMessages: ['has open silent bugs (webpack/webpack#24363, #24375)', 'fixes other/repo#12, #13 and #14'],
+      repoSlug: 'owner/repo'
+    })).toEqual([]);
+  });
+
+  it.each(['owner/repo#1, #2', '#1, #2'])('should count every number of the own list %j', (commitMessage) => {
+    expect(getIssueReferences({ commitMessages: [commitMessage], repoSlug: 'owner/repo' })).toEqual([
+      { isClosing: false, number: 1 },
+      { isClosing: false, number: 2 }
+    ]);
+  });
+
   it('should treat a number as closing when any mention of it closes', () => {
     expect(getIssueReferences({
       commitMessages: ['re #12', 'CLOSE #12', 're #12'],

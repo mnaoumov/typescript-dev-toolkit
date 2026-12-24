@@ -263,6 +263,12 @@ describe('linkTrailingIssueReferences', () => {
     );
   });
 
+  it('should link a bare reference continuing an owner/repo list to that repository', () => {
+    expect(linkTrailingIssueReferences('- fix: x (#1, other/repo#2, #3) (#4)', REPOSITORY_URL)).toBe(
+      '- fix: x ([#1](https://github.com/owner/repo/issues/1), <https://github.com/other/repo/issues/2>, <https://github.com/other/repo/issues/3>) ([#4](https://github.com/owner/repo/issues/4))'
+    );
+  });
+
   it('should link every reference group at the end of the line', () => {
     expect(linkTrailingIssueReferences('- feat: x (#7) (#8) done (#9)', REPOSITORY_URL)).toBe(
       '- feat: x (#7) (#8) done ([#9](https://github.com/owner/repo/issues/9))'
