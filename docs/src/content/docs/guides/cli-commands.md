@@ -341,12 +341,12 @@ await wrapCliTask(() =>
   smokePack({
     bins: [{ arguments: ['--version'], name: 'my-tool' }],
     installedOptionalPeers: [{ name: 'yaml', reason: 'a dependency depends on it' }],
-    peerBoundModules: ['docs-site', 'docs-site/**']
+    peerBoundModules: ['docs-site', 'docs-site/api-docs']
   })
 );
 ```
 
-- `peerBoundModules` lists globs over exported subpaths: `.` for the package root, `docs-site/api-docs` for `<package>/docs-site/api-docs`. These name the modules whose whole job needs an optional peer. Such a module may fail to load only because an optional peer is missing. Any other failure, including a missing package that is not an optional peer, still fails the smoke. A glob matches every subpath that names the module, so `docs-site` and `docs-site/index` both work.
+- `peerBoundModules` lists globs over exported subpaths: `.` for the package root, `docs-site/api-docs` for `<package>/docs-site/api-docs`. These name the modules whose whole job needs an optional peer. Such a module may fail to load only because an optional peer is missing. Any other failure, including a missing package that is not an optional peer, still fails the smoke. A glob matches every subpath that names the module, so `docs-site` and `docs-site/index` both work. Name the modules one by one where you can, because a wide glob also excuses a module that should load without the peer.
 - `hostProvidedPackages` lists globs over package names, such as `['obsidian', '@codemirror/*', '@lezer/*']`. These name the packages the host application supplies at runtime, whose npm package cannot be loaded on its own: `obsidian` ships types only. Any exported module may fail to load only because a listed package is missing, and the summary line counts those modules. Any other failure still fails the smoke. The type check is unaffected, because such a package ships its declarations.
 - `installedOptionalPeers` lists the optional peers that a dependency installs anyway, each with its reason. The smoke reports them instead of failing.
 - `bins` changes the arguments and the expected exit code of a bin. A bin left out of the list is run with `--help` and must exit `0`.
@@ -384,7 +384,7 @@ import {
 } from '@mnaoumov/typescript-dev-toolkit/docs-site/docs-site-commands';
 ```
 
-Builds, serves or previews a package's Astro + Starlight documentation site: the guides under `docs/src/content/docs`, and an API reference generated from the package's TSDoc. The build also renders an Open Graph card per page and checks every link of the output. The external half of that check honors `LINK_CHECK_SKIP` as the Markdown lint does (see [Lint Markdown](#lint-markdown)), so `LINK_CHECK_SKIP=mail.tm npm run docs:build` builds a site linking a host your network blocks, with a `WARNING` line per skipped link. Each takes the same configuration the site's `astro.config.ts` passes to `defineDocsSiteConfig` (`@mnaoumov/typescript-dev-toolkit/docs-site/astro-config`). Astro, Starlight and the generator's other dependencies are optional peers, which a project installs only to build a site.
+Builds, serves or previews a package's Astro + Starlight documentation site: the guides under `docs/src/content/docs`, and an API reference generated from the package's TSDoc. The build also renders an Open Graph card per page and checks every link of the output. The external half of that check honors `LINK_CHECK_SKIP` as the Markdown lint does (see [Lint Markdown](#lint-markdown)), so `LINK_CHECK_SKIP=mail.tm npm run docs:build` builds a site linking a host your network blocks, with a `WARNING` line per skipped link. Each takes the same configuration the site's `astro.config.ts` passes to `defineDocsSiteConfig` (`@mnaoumov/typescript-dev-toolkit/docs-site/astro-config`). Astro, Starlight and the generator's other dependencies are optional peers, which a project installs only to build a site. `buildDocsSite` and `devDocsSite` load the generators when they run, so `previewDocsSite` needs only Astro.
 
 `devDocsSite` and `previewDocsSite` pass the script's own command-line arguments on to `astro dev` and `astro preview`, so `npm run docs:preview -- --port 4399` serves on that port. Pass an array as the second argument to give Astro other arguments.
 

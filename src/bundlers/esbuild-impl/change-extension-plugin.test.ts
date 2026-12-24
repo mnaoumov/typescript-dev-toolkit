@@ -107,4 +107,4 @@ describe('rewriteImportPathExtensions', () => {
   });
 });
 
-const IMPORT_OR_COMMENT_LINE_REG_EXP = /^\s*(?:(?:import|export)\b.* from ["']|\} from ["']|\/\/|\*)/;
+const IMPORT_OR_COMMENT_LINE_REG_EXP = /^\s*(?:(?:import|export)\b.* from ["']|\} from ["']|const \{[^}]*\} = await import\(['"]|\/\/|\*)/;
