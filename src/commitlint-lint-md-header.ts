@@ -1,10 +1,10 @@
 /**
  * @file
  *
- * A commitlint rule that lints a commit HEADER with the project's own `lint:md` configuration.
+ * A commitlint rule that lints a commit HEADER, and the text of a `BREAKING CHANGE:` footer, with the project's own `lint:md` configuration.
  *
- * The header is the one part of a commit message that ships verbatim: a release turns every commit subject
- * since the last tag into a `- <subject>` bullet of the new `CHANGELOG.md` section, and lints that section with
+ * Those are the parts of a commit message that ship verbatim: a release turns every commit subject since the last
+ * tag into a `- <subject>` bullet of the new `CHANGELOG.md` section, with the footer's text under it, and lints that section with
  * `lint:md` before writing it. That check runs at release time, after the whole preflight gate, and weeks after
  * the subject was pushed: a release once passed its 25-minute preflight and was then refused because a custom
  * rule flagged a plugin name in a pushed `docs(readme):` subject. A pushed subject cannot be changed, so the
@@ -24,7 +24,11 @@ import type {
   RuleOutcome
 } from '@commitlint/types';
 
-import { linkTrailingIssueReferences } from './changelog-grouping.ts';
+import { readBreakingChangeNotes } from './breaking-change-footers.ts';
+import {
+  linkTrailingIssueReferences,
+  renderBreakingChangeNotes
+} from './changelog-grouping.ts';
 import { lintMarkdownContent } from './linters/markdownlint-content.ts';
 import { readPackageJson } from './npm.ts';
 import { RepoPaths } from './repo-paths.ts';
@@ -52,7 +56,8 @@ const FALLBACK_VERSION = '0.0.0';
 type Commit = Parameters<AsyncRule>[0];
 
 /**
- * Lints the commit header as the changelog section the release would build from it.
+ * Lints the commit header, and the text of its breaking-change footers, as the changelog section the release would build
+ * from them.
  *
  * Only the `always` condition is meaningful: `never` would require the header to fail `lint:md`, so it is
  * treated the same way rather than inverted.
@@ -71,8 +76,10 @@ export async function lintMdHeaderRule(commit: Commit): Promise<RuleOutcome> {
   }
 
   const version = packageJson.version ?? FALLBACK_VERSION;
+  const repositoryUrl = await readOriginRepositoryUrl();
+  const lines = [`- ${linkTrailingIssueReferences(commit.header, repositoryUrl)}`, ...renderBreakingChangeNotes(readBreakingChangeNotes(commit['raw'] ?? ''), repositoryUrl)];
   const findings = await lintMarkdownContent({
-    content: `# CHANGELOG\n\n## ${version}\n\n- ${linkTrailingIssueReferences(autolinkBareUrls(commit.header), await readOriginRepositoryUrl())}\n`,
+    content: `# CHANGELOG\n\n## ${version}\n\n${autolinkBareUrls(lines.join('\n'))}\n`,
     filePath: resolvePathFromRootSafe({ path: RepoPaths.ChangelogMd })
   });
 
@@ -82,7 +89,7 @@ export async function lintMdHeaderRule(commit: Commit): Promise<RuleOutcome> {
 
   return [
     false,
-    `the header does not pass \`${LINT_MD_SCRIPT_NAME}\`, and it ships verbatim into the next release's changelog:\n`
+    `the header or the \`BREAKING CHANGE:\` footer does not pass \`${LINT_MD_SCRIPT_NAME}\`, and both ship verbatim into the next release's changelog:\n`
     + `${findings.join('\n')}\n`
     + 'Reword it so the changelog bullet it becomes passes the project\'s markdownlint configuration.'
   ];

@@ -10,6 +10,7 @@
  * the issue title its body carries. Prose a human (or an agent) writes still goes in through `--changelog-file`.
  */
 
+import type { BreakingChangeNote } from './breaking-change-footers.ts';
 import type { PullRequestCredit } from './pull-request-credits.ts';
 
 import { expandContinuedIssueReferences } from './continued-issue-references.ts';
@@ -34,6 +35,11 @@ export const CHANGELOG_STYLES: readonly ChangelogStyle[] = ['grouped', 'commits'
  * One first-parent commit, as {@link renderGroupedChangelogSection} takes it.
  */
 export interface ChangelogCommitEntry {
+  /**
+   * The text of the commit's breaking-change footers, listed under the entry in `### Breaking changes`.
+   */
+  readonly breakingNotes?: readonly BreakingChangeNote[];
+
   /**
    * The pull requests of other people the commit landed. An entry with any is always listed, even one of a maintenance
    * type, because its author is thanked there.
@@ -71,6 +77,7 @@ export interface ChangelogCommitEntry {
 export const MAINTENANCE_COMMIT_TYPES: ReadonlySet<string> = new Set(['build', 'chore', 'ci', 'refactor', 'style', 'test']);
 
 interface ClassifiedEntry {
+  readonly breakingNotes: readonly BreakingChangeNote[];
   readonly credits: readonly PullRequestCredit[];
   readonly issue: string | undefined;
   readonly references: readonly string[];
@@ -85,6 +92,7 @@ interface SectionDefinition {
 }
 
 interface SectionEntry {
+  readonly breakingNotes: BreakingChangeNote[];
   readonly credits: PullRequestCredit[];
   readonly issue: string | undefined;
   // eslint-disable-next-line typescript-dev-toolkit/readonly-interface-members -- Merged entries collect references in place.
@@ -241,7 +249,17 @@ export function findUnlinkedTrailingIssueReferences(line: string): string[] {
  */
 export function getChangelogEntryRank(entry: ChangelogCommitEntry): number {
   const groups = CONVENTIONAL_ENTRY_REG_EXP.exec(entry.entry)?.groups;
-  return entry.hasBreakingFooter || groups?.['breaking'] !== undefined ? BREAKING_RANK : RANKS_BY_TYPE.get(String(groups?.['type']).toLowerCase()) ?? 0;
+  return isBreakingChangelogEntry(entry) ? BREAKING_RANK : RANKS_BY_TYPE.get(String(groups?.['type']).toLowerCase()) ?? 0;
+}
+
+/**
+ * Checks whether a changelog entry is a breaking change: a `!` marker or a `BREAKING CHANGE:` footer.
+ *
+ * @param entry - The entry.
+ * @returns Whether the entry is a breaking change.
+ */
+export function isBreakingChangelogEntry(entry: ChangelogCommitEntry): boolean {
+  return entry.hasBreakingFooter || CONVENTIONAL_ENTRY_REG_EXP.exec(entry.entry)?.groups?.['breaking'] !== undefined;
 }
 
 /**
@@ -305,6 +323,22 @@ export function linkTrailingIssueReferences(line: string, repositoryUrl: null | 
 }
 
 /**
+ * Renders the text of breaking-change footers as the lines that go under their entry: one nested bullet per footer, with
+ * the footer's own list nested in it. A footer repeated word for word is rendered once.
+ *
+ * @param notes - The notes.
+ * @param repositoryUrl - The repository's GitHub URL, as {@link linkTrailingIssueReferences} takes it.
+ * @returns The lines.
+ */
+export function renderBreakingChangeNotes(notes: readonly BreakingChangeNote[], repositoryUrl: null | string | undefined): string[] {
+  const blocks = notes.map(({ items, text }) => {
+    const lines = text === '' ? items.map((item) => `  - ${item}`) : [`  - ${text}`, ...items.map((item) => `    - ${item}`)];
+    return lines.map((line) => linkTrailingIssueReferences(line, repositoryUrl)).join('\n');
+  });
+  return [...new Set(blocks)];
+}
+
+/**
  * Renders the body of a new changelog section in the {@link ChangelogStyle} `grouped` layout.
  *
  * @param entries - The first-parent commits since the previous release, in `git log` order.
@@ -326,10 +360,11 @@ export function renderGroupedChangelogSection(entries: readonly ChangelogCommitE
     sectionEntries.set(classified.section, list);
     const existing = list.find((sectionEntry) => sectionEntry.text === classified.text);
     if (!existing) {
-      list.push({ credits: [...classified.credits], issue: classified.issue, references: [...classified.references], text: classified.text });
+      list.push({ breakingNotes: [...classified.breakingNotes], credits: [...classified.credits], issue: classified.issue, references: [...classified.references], text: classified.text });
       continue;
     }
 
+    existing.breakingNotes.push(...classified.breakingNotes);
     existing.credits.push(...classified.credits);
     existing.references = [...new Set([...existing.references, ...classified.references])];
   }
@@ -343,7 +378,7 @@ export function renderGroupedChangelogSection(entries: readonly ChangelogCommitE
       continue;
     }
 
-    blocks.push(`### ${section.heading}`, list.map((sectionEntry) => `- ${renderPullRequestCredits(linkTrailingIssueReferences(toEntryLine(sectionEntry), options.repositoryUrl), sectionEntry.credits)}`).join('\n'));
+    blocks.push(`### ${section.heading}`, list.map((sectionEntry) => toEntryBlock(sectionEntry, options.repositoryUrl)).join('\n'));
   }
 
   return blocks.join('\n\n');
@@ -365,10 +400,11 @@ export function selectOutrankingEntries(mergeEntry: ChangelogCommitEntry, carrie
 }
 
 function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {
+  const breakingNotes = entry.breakingNotes ?? [];
   const credits = entry.credits ?? [];
   const groups = CONVENTIONAL_ENTRY_REG_EXP.exec(entry.entry)?.groups;
   if (!groups) {
-    return { credits, issue: undefined, references: entry.references, section: entry.hasBreakingFooter ? BREAKING_SECTION : OTHER_SECTION, text: entry.entry };
+    return { breakingNotes, credits, issue: undefined, references: entry.references, section: entry.hasBreakingFooter ? BREAKING_SECTION : OTHER_SECTION, text: entry.entry };
   }
 
   // The regular expression's `type` and `description` groups are not optional, so a match always fills them.
@@ -388,6 +424,7 @@ function classifyEntry(entry: ChangelogCommitEntry): ClassifiedEntry | null {
   const text = isIssueTitleUsed ? escapeLinkBrackets(issueTitle.replace(ISSUE_FORM_PREFIX_REG_EXP, '')) : description;
   const references = isIssueTitleUsed ? [issue, ...entry.references] : entry.references;
   return {
+    breakingNotes,
     credits,
     issue: isIssueTitleUsed ? issue : undefined,
     references,
@@ -447,6 +484,7 @@ function mergeRepeatedIssues(sectionEntries: Map<SectionDefinition, SectionEntry
         return true;
       }
 
+      firstEntry.breakingNotes.push(...sectionEntry.breakingNotes);
       firstEntry.credits.push(...sectionEntry.credits);
       firstEntry.references = [...new Set([...firstEntry.references, ...sectionEntry.references])];
       return false;
@@ -458,6 +496,11 @@ function mergeRepeatedIssues(sectionEntries: Map<SectionDefinition, SectionEntry
       sectionEntries.set(section, kept);
     }
   }
+}
+
+function toEntryBlock(sectionEntry: SectionEntry, repositoryUrl: null | string | undefined): string {
+  const line = `- ${renderPullRequestCredits(linkTrailingIssueReferences(toEntryLine(sectionEntry), repositoryUrl), sectionEntry.credits)}`;
+  return [line, ...renderBreakingChangeNotes(sectionEntry.breakingNotes, repositoryUrl)].join('\n');
 }
 
 function toEntryLine(sectionEntry: SectionEntry): string {
