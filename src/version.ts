@@ -71,6 +71,7 @@ import {
   lintMarkdownContent
 } from './linters/markdownlint-content.ts';
 import { readCarriedCommitMessages } from './merged-branch-commits.ts';
+import { findNonEnglishLines } from './non-english-lines.ts';
 import { parseNpmPackOutput } from './npm-pack.ts';
 import { getNpmVersionLinkLine } from './npm-release-link.ts';
 import {
@@ -1568,6 +1569,30 @@ function assertChangelogHasNoMergeSubjects(changelogContent: string, version: st
 }
 
 /**
+ * Refuses a changelog whose NEW section has a line written in a non-Latin script.
+ *
+ * An issue-closing `re #<n>` merge is listed by the issue title its body carries, and a title copied word for word is
+ * in whatever language its reporter wrote. Such an entry was once published to readers who could not read it. The
+ * commit-msg hook refuses the message too, but a merge made with the hooks off never runs it.
+ *
+ * @param changelogContent - The full composed `CHANGELOG.md` content.
+ * @param version - The version whose section is about to be published.
+ */
+function assertChangelogIsInEnglish(changelogContent: string, version: string): void {
+  const lines = findNonEnglishLines(extractChangelogSection(changelogContent, version));
+  if (lines.length === 0) {
+    return;
+  }
+
+  throw new Error(
+    `The ${version} section of ${RepoPaths.ChangelogMd} has lines that are not in English:\n`
+      + `${lines.join('\n')}\n`
+      + 'Nothing has been written yet. Supply release notes with an English translation of them, with'
+      + ' `--changelog-file <path>`, or translate them at the interactive review, and re-run the release.'
+  );
+}
+
+/**
  * Refuses a changelog whose NEW section is empty, a compare link alone or a raw list of commit subjects, whatever
  * {@link ChangelogStyle} produced it. The GitHub release body is that section plus a compare link, so this also keeps
  * an unreadable release body from being published.
@@ -1634,6 +1659,7 @@ async function assertNonInteractiveChangelogIsPublishable(versionUpdateType: str
 
   assertChangelogHasNoMergeSubjects(changelog, newVersion);
   await assertChangelogHasNoForbiddenPatterns(changelog, newVersion);
+  assertChangelogIsInEnglish(changelog, newVersion);
   assertChangelogSectionIsReadable(changelog, newVersion);
   await assertChangelogCreditsPullRequests(changelog, newVersion, readCredits);
 }
@@ -2161,6 +2187,7 @@ async function prepareChangelog(newVersion: string, options: ComposeChangelogOpt
   // written to the repository yet either, so the throw leaves the working tree pristine and the release re-runnable.
   assertChangelogHasNoMergeSubjects(settledChangeLog, newVersion);
   await assertChangelogHasNoForbiddenPatterns(settledChangeLog, newVersion);
+  assertChangelogIsInEnglish(settledChangeLog, newVersion);
   assertChangelogSectionIsReadable(settledChangeLog, newVersion);
   await assertChangelogCreditsPullRequests(settledChangeLog, newVersion, readCredits);
   return settledChangeLog;

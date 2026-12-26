@@ -15,6 +15,10 @@ import { castTo } from '@mnaoumov/typescript-lib/object-utils';
 import { createRequire } from 'node:module';
 
 import {
+  ENGLISH_MESSAGE_RULE_NAME,
+  englishMessagePlugin
+} from './commitlint-english-message.ts';
+import {
   forbiddenPatternsPlugin,
   NO_FORBIDDEN_PATTERNS_RULE_NAME
 } from './commitlint-forbidden-patterns.ts';
@@ -42,8 +46,8 @@ const CONFIG_CONVENTIONAL_PATH = createRequire(import.meta.url).resolve('@commit
 
 /**
  * Commitlint configuration extending `@commitlint/config-conventional`, plus a rule refusing a message whose
- * header, body or footer matches the unpublished forbidden-patterns list (a no-op when none is configured), and
- * two rules checking the header the way the release checks the changelog bullet it becomes: a spellcheck (a no-op
+ * header, body or footer matches the unpublished forbidden-patterns list (a no-op when none is configured),
+ * a rule refusing a line written in a non-Latin script, and two rules checking the header the way the release checks the changelog bullet it becomes: a spellcheck (a no-op
  * in a project with no `spellcheck` script) and a markdownlint (a no-op in a project with no `lint:md` script).
  */
 export const commitlintConfig: UserConfig = {
@@ -53,6 +57,7 @@ export const commitlintConfig: UserConfig = {
   plugins: [
     {
       rules: {
+        ...englishMessagePlugin.rules,
         ...forbiddenPatternsPlugin.rules,
         ...lintMdHeaderPlugin.rules,
         ...spellcheckHeaderPlugin.rules
@@ -60,6 +65,7 @@ export const commitlintConfig: UserConfig = {
     }
   ],
   rules: {
+    [ENGLISH_MESSAGE_RULE_NAME]: [ERROR_SEVERITY, 'always'],
     [LINT_MD_HEADER_RULE_NAME]: [ERROR_SEVERITY, 'always'],
     [NO_FORBIDDEN_PATTERNS_RULE_NAME]: [ERROR_SEVERITY, 'always'],
     [SPELLCHECK_HEADER_RULE_NAME]: [ERROR_SEVERITY, 'always']

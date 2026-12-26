@@ -1505,6 +1505,24 @@ describe('updateChangelog', () => {
     );
   });
 
+  it('should refuse a new section whose entry is an issue title in a non-Latin script, naming the entry', async () => {
+    mockExistsSync.mockReturnValue(false);
+    mockExecFromRoot.mockResolvedValueOnce('fix: re #4\n\n[BUG] 如果在深色模式下报错是白色的，看不清字\0feat: add a shiny new feature\0');
+    const promise = updateChangelog('1.0.0', { shouldEditChangelog: false });
+    await expect(promise).rejects.toThrow('has lines that are not in English');
+    await expect(promise).rejects.toThrow('- 如果在深色模式下报错是白色的，看不清字');
+    expect(mockWriteFile).not.toHaveBeenCalled();
+  });
+
+  // The Ukrainian sample is not in the dictionary.
+  // cspell:ignore Мінюст
+  it('should not refuse an English entry that names something in another script', async () => {
+    mockExistsSync.mockReturnValue(false);
+    mockExecFromRoot.mockResolvedValueOnce('fix: find the cases of the Мінюст by their short name\0');
+    await updateChangelog('1.0.0', { shouldEditChangelog: false });
+    expect(mockWriteFile).toHaveBeenCalledWith('/root/CHANGELOG.md', expect.stringContaining('Мінюст'), 'utf-8');
+  });
+
   it('should produce an empty entry for a commit message that is nothing but blank lines', async () => {
     mockExistsSync.mockReturnValue(false);
     stubPassThroughReview();
