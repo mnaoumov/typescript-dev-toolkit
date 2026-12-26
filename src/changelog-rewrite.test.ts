@@ -112,6 +112,7 @@ describe('rewriteChangelog', () => {
       ### Breaking changes
 
       - drop the cache
+        - the cache is gone
 
       ### New
 
@@ -360,5 +361,14 @@ describe('rewriteChangelog with the commits a merge carries', () => {
 
       - keep the pager
     `);
+  });
+
+  it('should list the footer a breaking merge carries under its entry', async () => {
+    const result = await rewriteChangelog('# CHANGELOG\n\n## 1.0.0\n\n- feat!: re #12\n', {
+      getCarriedCommitMessages: () => Promise.resolve([['feat!: drop the cache\n\nBREAKING CHANGE: the cache\nis gone\n']]),
+      getCommitMessages: () => Promise.resolve(['feat!: re #12\n\nStart faster\n']),
+      tags: ['1.0.0']
+    });
+    expect(result.rewritten[0]?.newBody).toBe('This release has 1 breaking change.\n\n### Breaking changes\n\n- Start faster (#12)\n  - the cache is gone');
   });
 });

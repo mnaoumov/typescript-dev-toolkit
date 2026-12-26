@@ -48,12 +48,14 @@ vi.mock('./version.ts', () => ({
 
 type Commit = Parameters<typeof lintMdHeaderRule>[0];
 
-function makeCommit(header: null | string): Commit {
-  return {
+function makeCommit(header: null | string, body?: string): Commit {
+  const commit: Partial<Commit> = {
     body: null,
     footer: null,
-    header
-  } as Commit;
+    header,
+    raw: body === undefined ? null : `${String(header)}\n\n${body}`
+  };
+  return commit as Commit;
 }
 
 describe('lintMdHeaderRule', () => {
@@ -116,6 +118,15 @@ describe('lintMdHeaderRule', () => {
     expect(isValid).toBe(false);
     expect(message).toContain('`lint:md`');
     expect(message).toContain(finding);
+  });
+
+  it('should check the text of a breaking-change footer under the header, as the release lists it', async () => {
+    mockLintMarkdownContent.mockResolvedValue([]);
+    await lintMdHeaderRule(makeCommit('feat!: thing', 'Why.\n\nBREAKING CHANGE: the old\nthing is gone, see https://example.com\n\nMore.'));
+    expect(mockLintMarkdownContent).toHaveBeenCalledWith({
+      content: '# CHANGELOG\n\n## 1.2.3\n\n- feat!: thing\n  - the old thing is gone, see <https://example.com>\n',
+      filePath: '/repo/CHANGELOG.md'
+    });
   });
 
   it('should propagate a failing markdownlint', async () => {

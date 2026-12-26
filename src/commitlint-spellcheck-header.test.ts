@@ -41,12 +41,14 @@ vi.mock('./root.ts', () => ({
 
 type Commit = Parameters<typeof spellcheckHeaderRule>[0];
 
-function makeCommit(header: null | string): Commit {
-  return {
+function makeCommit(header: null | string, body?: string): Commit {
+  const commit: Partial<Commit> = {
     body: null,
     footer: null,
-    header
-  } as Commit;
+    header,
+    raw: body === undefined ? null : `${String(header)}\n\n${body}`
+  };
+  return commit as Commit;
 }
 
 describe('spellcheckHeaderRule', () => {
@@ -90,6 +92,15 @@ describe('spellcheckHeaderRule', () => {
     expect(isValid).toBe(false);
     expect(message).toContain('`spellcheck`');
     expect(message).toContain(finding);
+  });
+
+  it('should check the text of a breaking-change footer under the header, as the release lists it', async () => {
+    mockSpellcheckContent.mockResolvedValue([]);
+    await spellcheckHeaderRule(makeCommit('feat!: thing', 'Why.\n\nBREAKING CHANGE: the old\nthing is gone, see https://example.com\n\nMore.'));
+    expect(mockSpellcheckContent).toHaveBeenCalledWith({
+      content: '- feat!: thing\n  - the old thing is gone, see https://example.com\n',
+      filePath: '/repo/CHANGELOG.md'
+    });
   });
 
   it('should propagate a failing cspell', async () => {

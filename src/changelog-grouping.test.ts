@@ -89,6 +89,26 @@ describe('renderGroupedChangelogSection', () => {
     ])).toBe('This release has 1 documentation change.\n\n### Documentation\n\n- **readme:** link the changelog (#1, #2)');
   });
 
+  it('should list the footers of merged entries under the one that stays, each once', () => {
+    const first = { items: [], text: 'the first' };
+    const second = { items: ['`a` is now `b`'], text: 'renamed:' };
+    expect(renderGroupedChangelogSection([
+      entry('feat!: rename', { breakingNotes: [first] }),
+      entry('feat!: rename', { breakingNotes: [first, second] }),
+      entry('fix!: re #4', { breakingNotes: [first], detailLines: ['Title'] }),
+      entry('feat(ui)!: re #4', { breakingNotes: [second], detailLines: ['Title'] })
+    ])).toBe(
+      'This release has 2 breaking changes.\n\n### Breaking changes\n\n'
+        + '- rename\n  - the first\n  - renamed:\n    - `a` is now `b`\n'
+        + '- Title (#4)\n  - the first\n  - renamed:\n    - `a` is now `b`'
+    );
+  });
+
+  it('should link the references that end a footer', () => {
+    expect(renderGroupedChangelogSection([entry('feat!: rename', { breakingNotes: [{ items: ['one (#1)'], text: '' }] })], { repositoryUrl: REPOSITORY_URL }))
+      .toContain('- rename\n  - one ([#1](https://github.com/owner/repo/issues/1))');
+  });
+
   it('should keep an issue-only subject when the body carries no title', () => {
     expect(renderGroupedChangelogSection([entry('fix: re #4', { references: ['#40'] })])).toBe(
       'This release has 1 fix.\n\n### Fixed\n\n- re #4 (#40)'

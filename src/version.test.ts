@@ -1021,6 +1021,10 @@ describe('autolinkBareUrls', () => {
     );
   });
 
+  it('should wrap a bare URL in parentheses that is not a link target', () => {
+    expect(autolinkBareUrls('moved to the plugin (https://example.com/foo).')).toBe('moved to the plugin (<https://example.com/foo>).');
+  });
+
   it('should return a subject with no URL unchanged', () => {
     expect(autolinkBareUrls('feat: add a shiny new feature')).toBe('feat: add a shiny new feature');
   });

@@ -22,7 +22,10 @@ import {
   renderGroupedChangelogSection,
   selectOutrankingEntries
 } from './changelog-grouping.ts';
-import { toChangelogCommitEntry } from './version.ts';
+import {
+  toChangelogCommitEntry,
+  withCarriedBreakingChangeFooters
+} from './version.ts';
 
 /**
  * The outcome of {@link linkChangelogReferences}.
@@ -393,7 +396,7 @@ function getKeptReason(section: ChangelogSection): null | string {
 }
 
 function matchBullets(bodyLines: readonly string[], commits: readonly FirstParentCommit[]): MatchedBullets {
-  const unused = commits.map((commit) => toChangelogCommitEntry(commit.message));
+  const unused = commits.map((commit) => toChangelogCommitEntry(withCarriedBreakingChangeFooters(commit.message, commit.carriedMessages)));
   const unusedCarried = commits.map((commit) => commit.carriedMessages);
   const bullets = bodyLines.map((line) => line.slice(BULLET_PREFIX.length).trim());
   const entries: ChangelogCommitEntry[] = [];

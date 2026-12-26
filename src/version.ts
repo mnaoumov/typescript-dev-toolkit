@@ -14,10 +14,7 @@ import { getLibDebugger } from '@mnaoumov/typescript-lib/debug';
 import { errorToString } from '@mnaoumov/typescript-lib/error';
 import { noopAsync } from '@mnaoumov/typescript-lib/function';
 import { join } from '@mnaoumov/typescript-lib/path';
-import {
-  escapeRegExp,
-  getOptionalNamedGroup
-} from '@mnaoumov/typescript-lib/reg-exp';
+import { escapeRegExp } from '@mnaoumov/typescript-lib/reg-exp';
 import { replaceAll } from '@mnaoumov/typescript-lib/string';
 import { assertNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { existsSync } from 'node:fs';
@@ -48,11 +45,18 @@ import type {
 } from './pull-request-credits.ts';
 
 import {
+  hasBreakingChangeFooter,
+  readBreakingChangeNotes,
+  splitBreakingChangeFooters
+} from './breaking-change-footers.ts';
+import {
   CHANGELOG_STYLES,
+  isBreakingChangelogEntry,
   linkTrailingIssueReferences,
   renderGroupedChangelogSection,
   selectOutrankingEntries
 } from './changelog-grouping.ts';
+import { parseIssueReferenceLine } from './commit-issue-references.ts';
 import { expandContinuedIssueReferences } from './continued-issue-references.ts';
 import {
   findForbiddenPatternMatches,
@@ -510,17 +514,6 @@ type ReadReleaseCredits = (scope: ReleaseCreditsScope) => Promise<PullRequestCre
 type ReleaseCreditsScope = Pick<ReadPullRequestCreditsParams, 'range' | 'repositoryUrl'>;
 
 /**
- * A `BREAKING CHANGE:` footer, in both spellings Conventional Commits allows.
- *
- * Matched per line (`m`) rather than against the whole message, because a footer sits at the bottom of the
- * body. It is the half of the breaking-change signal that {@link MERGE_SUBJECT_REG_EXP}'s sibling rewrite
- * cannot carry: `toChangelogEntry` lifts only the merge body's first line onto the merge subject, so a footer
- * written on a branch commit never reaches the first-parent history at all. That is why
- * {@link getBumpFloor} reads every commit in the range rather than only the first-parent ones.
- */
-const BREAKING_CHANGE_FOOTER_REG_EXP = /^BREAKING[ -]CHANGE:/m;
-
-/**
  * The marker names a {@link ForcingCommit} carries, and therefore what the refusal message says forced the
  * floor. They are spelled out rather than reduced to the level alone, because `feat!` and a `BREAKING CHANGE:`
  * footer buried in a body are very different things to be told about.
@@ -555,22 +548,6 @@ const DEFAULT_PREID = 'beta';
  * The Conventional-Commits type that forces a minor.
  */
 const FEAT_TYPE = 'feat';
-
-/**
- * One issue reference inside an {@link ISSUE_REFERENCE_LINE_REG_EXP} line: an issue or pull request URL, an
- * `owner/repo#n`, or a bare `#n`.
- */
-const ISSUE_REFERENCE_REG_EXP = /https:\/\/github\.com\/(?<urlSlug>[\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(?<urlNumber>\d+)|(?<![\w./-])(?<slug>[\w.-]+\/[\w.-]+)#(?<slugNumber>\d+)\b|(?<![\w/&#.-])#(?<bareNumber>\d+)\b/g;
-
-/**
- * A commit body line that names the issues the commit works on: `Refs owner/repo#12`, `Fixes #3`,
- * `Closes https://github.com/owner/repo/issues/4, #5`. The keyword is followed by references and nothing else
- * (see {@link parseIssueReferenceLine}), so a prose line that merely opens with `Fixes` names nothing.
- *
- * A fix made in one repository for an issue in another closes nothing here, and its commit subject cannot carry
- * the other repository's number, so this line is the only place the release can learn which issue it fixes.
- */
-const ISSUE_REFERENCE_LINE_REG_EXP = /^(?:refs?|re|fix(?:e[sd])?|close[sd]?|resolve[sd]?|implements?):?\s+(?<references>.+)$/i;
 
 /**
  * The directive {@link getCreditedAuthorsSpellingDirective} writes, with the blank line before it.
@@ -806,7 +783,7 @@ export async function assertReleaseCommitLanded(newVersion: string, startHead: G
  * @returns The text with every bare URL wrapped in angle brackets.
  */
 export function autolinkBareUrls(text: string): string {
-  return text.replaceAll(/(?<![<[(])https?:\/\/[^\s<>)\]]+/g, (url) => {
+  return text.replaceAll(/(?<![<[]|\]\()https?:\/\/[^\s<>)\]]+/g, (url) => {
     const trailingPunctuation = /[.,;:!?]+$/.exec(url)?.[0] ?? '';
     const bareUrl = url.slice(0, url.length - trailingPunctuation.length);
     return `<${bareUrl}>${trailingPunctuation}`;
@@ -992,20 +969,6 @@ interface GitHubReleaseMetadata {
 }
 
 /**
- * One issue reference a commit body names, as {@link parseIssueReferenceLine} reads it.
- */
-interface IssueReference {
-  /**
-   * How the changelog line shows it: `#n` for a bare number, the issue URL in angle brackets otherwise.
-   */
-  readonly rendered: string;
-  /**
-   * Every way a line that already shows it may spell it: `#n`, or `owner/repo#n` and the issue URL.
-   */
-  readonly spellings: readonly string[];
-}
-
-/**
  * The `parseArgs` configuration {@link VersionArgumentValues} is derived from.
  */
 interface VersionArgumentParseConfig {
@@ -1164,14 +1127,14 @@ export async function resumeRelease(version: string, options: ResumeReleaseOptio
 
 /**
  * Reads one first-parent commit into the parts both changelog styles render: the line {@link toChangelogEntry}
- * describes, the issue references it does not already show, and what else the body says.
+ * describes, the issue references it does not already show, the text of its breaking-change footers, and what else the
+ * body says.
  *
  * @param commitMessage - The full commit message.
- * @returns The parts, with bare URLs in the entry and the detail lines autolinked.
+ * @returns The parts, with bare URLs in the entry, the notes and the detail lines autolinked.
  */
 export function toChangelogCommitEntry(commitMessage: string): ChangelogCommitEntry {
-  const messageLines = commitMessage.split(/\r?\n/);
-  const lines = messageLines.filter(Boolean);
+  const lines = commitMessage.split(/\r?\n/).filter(Boolean);
   const subject = lines[0] ?? '';
   const bodyLines = lines.slice(1);
   const liftedLine = MERGE_SUBJECT_REG_EXP.test(subject) ? bodyLines.find((line) => !parseIssueReferenceLine(line)) : undefined;
@@ -1185,15 +1148,15 @@ export function toChangelogCommitEntry(commitMessage: string): ChangelogCommitEn
   }
 
   // A reference line or a footer ends the paragraph it follows, exactly as a blank line does.
-  const detailText = messageLines
-    .slice(messageLines.indexOf(subject) + 1)
-    .map((line) => line === liftedLine || parseIssueReferenceLine(line) || BREAKING_CHANGE_FOOTER_REG_EXP.test(line) ? '' : line.trim())
+  const detailText = splitBreakingChangeFooters(commitMessage).otherLines
+    .map((line) => line === liftedLine || parseIssueReferenceLine(line) ? '' : line.trim())
     .join('\n');
   const detailLines = detailText.split(/\n{2,}/).map((paragraph) => paragraph.trim().replaceAll('\n', ' ')).filter(Boolean);
   return {
+    breakingNotes: readBreakingChangeNotes(commitMessage).map(({ items, text }) => ({ items: items.map((item) => autolinkBareUrls(item)), text: autolinkBareUrls(text) })),
     detailLines: detailLines.map((line) => autolinkBareUrls(line)),
     entry: autolinkBareUrls(entry),
-    hasBreakingFooter: BREAKING_CHANGE_FOOTER_REG_EXP.test(commitMessage),
+    hasBreakingFooter: hasBreakingChangeFooter(commitMessage),
     references: [...references]
   };
 }
@@ -1201,7 +1164,8 @@ export function toChangelogCommitEntry(commitMessage: string): ChangelogCommitEn
 /**
  * Lists the messages one first-parent commit puts into a generated changelog section: its own, then those of the
  * commits it carries as a merge that {@link selectOutrankingEntries} keeps, so a `feat` or `fix` landed inside a merge
- * of a lower-ranked type is listed under its own section rather than lost behind the merge's subject.
+ * of a lower-ranked type is listed under its own section rather than lost behind the merge's subject. Its own
+ * message is the one {@link withCarriedBreakingChangeFooters} returns.
  *
  * @param message - The first-parent commit's full message.
  * @param carriedMessages - The messages of the non-merge commits it brought in as a merge, in `git log` order.
@@ -1210,7 +1174,7 @@ export function toChangelogCommitEntry(commitMessage: string): ChangelogCommitEn
 export function toChangelogCommitMessages(message: string, carriedMessages: readonly string[]): string[] {
   const carried = carriedMessages.map((carriedMessage) => ({ entry: toChangelogCommitEntry(carriedMessage), message: carriedMessage }));
   const selected = new Set(selectOutrankingEntries(toChangelogCommitEntry(message), carried.map(({ entry }) => entry)));
-  return [message, ...carried.filter(({ entry }) => selected.has(entry)).map(({ message: carriedMessage }) => carriedMessage)];
+  return [withCarriedBreakingChangeFooters(message, carriedMessages), ...carried.filter(({ entry }) => selected.has(entry)).map(({ message: carriedMessage }) => carriedMessage)];
 }
 
 /**
@@ -1485,6 +1449,26 @@ export function validate(versionUpdateType: string): void {
       'Invalid version update type. Please use \'major\', \'minor\', \'patch\', \'premajor\', \'preminor\', \'prepatch\', \'prerelease\', or \'x.y.z[-suffix]\' format.'
     );
   }
+}
+
+/**
+ * Gives a breaking merge commit the breaking-change footers of the commits it carries, when its own message has none.
+ *
+ * A merge's subject says that something breaks (`feat!: re #12`), while the footer saying what and how to migrate is
+ * usually on the branch commit, which the changelog does not list beside a merge of the same rank. A merge that has a
+ * footer of its own, and one that is not breaking, stay as they are.
+ *
+ * @param message - The first-parent commit's full message.
+ * @param carriedMessages - The messages of the non-merge commits it brought in as a merge.
+ * @returns The message, with the carried footers at its end.
+ */
+export function withCarriedBreakingChangeFooters(message: string, carriedMessages: readonly string[]): string {
+  if (!isBreakingChangelogEntry(toChangelogCommitEntry(message)) || readBreakingChangeNotes(message).length > 0) {
+    return message;
+  }
+
+  const footers = carriedMessages.flatMap((carriedMessage) => splitBreakingChangeFooters(carriedMessage).footers).map((footer) => footer.join('\n'));
+  return [message.trimEnd(), ...footers].join('\n\n');
 }
 
 /**
@@ -2113,36 +2097,6 @@ function isChangelogReviewDue(changelogFilePath: string | undefined, shouldEditC
 }
 
 /**
- * Reads the issue references off one {@link ISSUE_REFERENCE_LINE_REG_EXP} line.
- *
- * A cross-repository reference is rendered as its URL rather than as `owner/repo#n`: GitHub shows the URL as the
- * same short link, and the spellchecker the changelog section is held to skips a URL but not a repository name.
- * A bare `#n` that continues its list (`owner/repo#1, #2`) names an issue of the same repository.
- *
- * @param line - One line of a commit body.
- * @returns The references, or `null` when the line is not a reference line or holds anything but references.
- */
-function parseIssueReferenceLine(line: string): IssueReference[] | null {
-  const referencesText = ISSUE_REFERENCE_LINE_REG_EXP.exec(expandContinuedIssueReferences(line.trim()))?.groups?.['references'];
-  if (referencesText?.replaceAll(ISSUE_REFERENCE_REG_EXP, '').replaceAll(/\band\b|[\s,]/g, '') !== '') {
-    return null;
-  }
-
-  return Array.from(referencesText.matchAll(ISSUE_REFERENCE_REG_EXP), (match): IssueReference => {
-    const bareNumber = getOptionalNamedGroup(match, 'bareNumber');
-    if (bareNumber !== null) {
-      return { rendered: `#${bareNumber}`, spellings: [`#${bareNumber}`] };
-    }
-    const repoSlug = getOptionalNamedGroup(match, 'urlSlug') ?? getOptionalNamedGroup(match, 'slug');
-    const issueNumber = getOptionalNamedGroup(match, 'urlNumber') ?? getOptionalNamedGroup(match, 'slugNumber');
-    assertNonNullable(repoSlug);
-    assertNonNullable(issueNumber);
-    const url = `https://github.com/${repoSlug}/issues/${issueNumber}`;
-    return { rendered: `<${url}>`, spellings: [`${repoSlug}#${issueNumber}`, url, `https://github.com/${repoSlug}/pull/${issueNumber}`] };
-  });
-}
-
-/**
  * Composes the full new `CHANGELOG.md` content — including the interactive review, when one is due —
  * WITHOUT touching the repository. Nothing here writes into the repo, so an interrupt anywhere in the
  * review window (the whole point of the split) leaves the working tree exactly as it was.
@@ -2443,7 +2397,7 @@ function toBumpFloorError(bumpFloor: BumpFloor, context: BumpFloorRefusalContext
  * human makes by hand at the review step. A merge with no body has nothing to lift and keeps its subject;
  * {@link assertChangelogHasNoMergeSubjects} is what stops that one from being published.
  *
- * The issues the body names on {@link ISSUE_REFERENCE_LINE_REG_EXP} lines are appended to the line, so the
+ * The issues the body names on {@link parseIssueReferenceLine} lines are appended to the line, so the
  * release links them. Only the first-parent commit's body is read, so for a merge it is the merge message that
  * has to carry them. A reference the line already shows is not repeated.
  *
@@ -2602,7 +2556,7 @@ function toForcingCommit(record: string): ForcingCommit | null {
     };
   }
 
-  if (BREAKING_CHANGE_FOOTER_REG_EXP.test(body)) {
+  if (hasBreakingChangeFooter(body)) {
     return {
       level: VersionUpdateType.Major,
       marker: BREAKING_CHANGE_FOOTER_MARKER,

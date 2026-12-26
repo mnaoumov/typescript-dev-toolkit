@@ -1,10 +1,10 @@
 /**
  * @file
  *
- * A commitlint rule that spellchecks a commit HEADER with the project's own `spellcheck` configuration.
+ * A commitlint rule that spellchecks a commit HEADER, and the text of a `BREAKING CHANGE:` footer, with the project's own `spellcheck` configuration.
  *
- * The header is the one part of a commit message that ships verbatim: a release turns every commit subject
- * since the last tag into a `- <subject>` bullet of the new `CHANGELOG.md` section, and spellchecks that
+ * Those are the parts of a commit message that ship verbatim: a release turns every commit subject since the last
+ * tag into a `- <subject>` bullet of the new `CHANGELOG.md` section, with the footer's text under it, and spellchecks that
  * section before writing it. That check works, but it runs at release time, after the whole preflight gate,
  * and weeks after the subject was pushed to the default branch. At that point the only fixes are rewriting
  * published history or supplying the release notes by hand. The commit-msg hook is the last point at which
@@ -23,6 +23,8 @@ import type {
   RuleOutcome
 } from '@commitlint/types';
 
+import { readBreakingChangeNotes } from './breaking-change-footers.ts';
+import { renderBreakingChangeNotes } from './changelog-grouping.ts';
 import { spellcheckContent } from './linters/cspell-content.ts';
 import { readPackageJson } from './npm.ts';
 import { RepoPaths } from './repo-paths.ts';
@@ -41,7 +43,7 @@ const SPELLCHECK_SCRIPT_NAME = 'spellcheck';
 type Commit = Parameters<AsyncRule>[0];
 
 /**
- * Spellchecks the commit header as the changelog bullet it will become.
+ * Spellchecks the commit header, and the text of its breaking-change footers, as the changelog bullets they will become.
  *
  * Only the `always` condition is meaningful: `never` would require the header to be misspelled, so it is
  * treated the same way rather than inverted.
@@ -60,7 +62,7 @@ export async function spellcheckHeaderRule(commit: Commit): Promise<RuleOutcome>
   }
 
   const findings = await spellcheckContent({
-    content: `- ${commit.header}\n`,
+    content: `${[`- ${commit.header}`, ...renderBreakingChangeNotes(readBreakingChangeNotes(commit['raw'] ?? ''), null)].join('\n')}\n`,
     filePath: resolvePathFromRootSafe({ path: RepoPaths.ChangelogMd })
   });
 
@@ -70,7 +72,7 @@ export async function spellcheckHeaderRule(commit: Commit): Promise<RuleOutcome>
 
   return [
     false,
-    `the header does not pass \`${SPELLCHECK_SCRIPT_NAME}\`, and it ships verbatim into the next release's changelog:\n`
+    `the header or the \`BREAKING CHANGE:\` footer does not pass \`${SPELLCHECK_SCRIPT_NAME}\`, and both ship verbatim into the next release's changelog:\n`
     + `${findings.join('\n')}\n`
     + 'Reword it, or, for a word this project really does use, add it to the project\'s `cspell` configuration.'
   ];
