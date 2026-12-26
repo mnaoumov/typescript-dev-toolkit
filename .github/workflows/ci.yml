@@ -50,3 +50,10 @@ jobs:
       # catches a build input git does not hold and an absolute path in the output. `--no-build` reuses the gate's build.
       - name: Reproducible build
         run: npm run check:reproducible -- --no-build
+
+      # The Pages workflow runs only after a release, too late to notice a dead docs link or a source the API reference
+      # cannot read. The token lets the build read the repository's homepage and report one that is not the site's URL.
+      - name: Build documentation site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: npm run docs:build
