@@ -20,6 +20,13 @@ import { noSoftBreakInParagraphRule } from './markdownlint-rules/no-soft-break-i
  */
 export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
   config: {
+    'MD009': {
+      // The default is `2`, which lets a line ending in exactly two spaces pass, because CommonMark reads them as a
+      // hard line break. Nobody can see that break in the source, and an editor that trims on save removes it, so a
+      // break is written as a trailing backslash or `<br>`. `0` reports trailing spaces of any count.
+      // eslint-disable-next-line camelcase -- That's how it is defined in the schema.
+      br_spaces: 0
+    },
     'MD013': false,
     'MD024': {
       // eslint-disable-next-line camelcase -- That's how it is defined in the schema.

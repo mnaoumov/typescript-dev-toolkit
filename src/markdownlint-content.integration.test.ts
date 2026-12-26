@@ -40,6 +40,27 @@ describe('lintMarkdownContent', () => {
     expect(findings[0]).toContain('MD009/no-trailing-spaces');
   });
 
+  // Two trailing spaces are the one count `MD009` lets through by default, as an invisible hard line break.
+  it('should report a line break written as two trailing spaces', async () => {
+    const findings = await lintMarkdownContent({
+      content: '# Title\n\nThe first line  \nThe second line\n',
+      cwd: REPOSITORY_ROOT,
+      filePath: CHANGELOG_PATH
+    });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain('CHANGELOG.md:3');
+    expect(findings[0]).toContain('MD009/no-trailing-spaces');
+  });
+
+  it('should report nothing for a line break written as a trailing backslash', async () => {
+    const findings = await lintMarkdownContent({
+      content: '# Title\n\nThe first line\\\nThe second line\n',
+      cwd: REPOSITORY_ROOT,
+      filePath: CHANGELOG_PATH
+    });
+    expect(findings).toEqual([]);
+  });
+
   // The whole point of going through `markdownlint-cli2` rather than `markdownlint`'s string API: this rule is
   // OFF in the shared configuration and ON in this repository's own, so a finding here can only have come from
   // the repository's `.markdownlint-cli2.mjs` having been found, loaded and merged.
