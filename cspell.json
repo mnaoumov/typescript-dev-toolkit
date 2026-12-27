@@ -271,7 +271,12 @@
     "XYCDE",
     "XYZZZ",
     "Zippable",
-    "Zname"
+    "Zname",
+    "ALLUSERSPROFILE",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "PCRE",
+    "WINDIR"
   ],
   "ignoreRegExpList": [
     "/GHSA(-[0-9a-z]{4}){3}/g"

@@ -18,8 +18,10 @@ import { existsSync } from 'node:fs';
 import { cp } from 'node:fs/promises';
 import process from 'node:process';
 
+import type { EnvExampleOptions } from '../env-example.ts';
 import type { ExecResult } from '../exec.ts';
 
+import { assertEnvExample } from '../env-example.ts';
 import { resolveToolCommand } from '../package-manager.ts';
 import { RepoPaths } from '../repo-paths.ts';
 import {
@@ -160,6 +162,11 @@ export interface LintOptions {
   readonly defaultConfigFilePath?: string | undefined;
 
   /**
+   * What the caller adds to the `.env.example` check that follows the lint: see {@link assertEnvExample}.
+   */
+  readonly envExample?: EnvExampleOptions | undefined;
+
+  /**
    * Optional file paths to lint. If omitted, lints the entire project.
    */
   readonly paths?: string[] | undefined;
@@ -222,15 +229,16 @@ export function hasEslintConfig(): boolean {
 }
 
 /**
- * Lint the project with ESLint.
+ * Lint the project with ESLint, then check its `.env.example` with {@link assertEnvExample}, which reads the whole project
+ * even when `paths` names a few files.
  *
  * @param options - The {@link LintOptions}.
  * @throws An `Error` carrying {@link LINT_PROBLEMS_MESSAGE} when the source is red,
  * {@link DEPRECATED_RULES_MESSAGE} when only the configuration is, and {@link describeFailureToLint}'s message when
- * ESLint never finished linting at all.
+ * ESLint never finished linting at all. {@link assertEnvExample} throws its own.
  */
 export async function lint(options: LintOptions = {}): Promise<void> {
-  const { defaultConfigFilePath, paths, shouldFix } = options;
+  const { defaultConfigFilePath, envExample, paths, shouldFix } = options;
   if (!hasEslintConfig() && defaultConfigFilePath) {
     getLibDebugger('ESLint:lint')('ESLint configuration file not found. Creating default config...');
     await cp(defaultConfigFilePath, resolvePathFromRootSafe({ path: basename(defaultConfigFilePath) }));
@@ -259,6 +267,7 @@ export async function lint(options: LintOptions = {}): Promise<void> {
       throw new Error(DEPRECATED_RULES_MESSAGE);
     }
 
+    await assertEnvExample(envExample);
     return;
   }
 

@@ -4,6 +4,8 @@
  * Lints the project with whichever linter the project configures: ESLint or Biome.
  */
 
+import type { EnvExampleOptions } from '../env-example.ts';
+
 import { hasBiomeConfig } from '../formatters/biome.ts';
 import { lint as lintWithBiome } from './biome.ts';
 import {
@@ -29,6 +31,11 @@ export interface LintOptions {
    * The configuration file used when the project has none of its own, as the chosen linter's own `lint` takes it.
    */
   readonly defaultConfigFilePath?: string | undefined;
+
+  /**
+   * What the caller adds to the `.env.example` check that follows the lint: see `assertEnvExample` of the `env-example` module.
+   */
+  readonly envExample?: EnvExampleOptions | undefined;
 
   /**
    * The linter to run. Omitted, {@link detectLinter} chooses it.
