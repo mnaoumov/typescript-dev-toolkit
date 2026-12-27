@@ -1072,6 +1072,26 @@ function getUnicornConfigs(context: EslintConfigContext): Linter.Config[] {
          */
         'unicorn/prefer-dom-node-html-methods': 'off',
         /*
+         * An XML namespace is an identifier compared byte for byte and never fetched, so the rule's fix breaks what it
+         * names: PowerPoint refused a file whose OOXML namespaces had become `https:`. `--fix` rewrites the test
+         * together with the source, so the suite stays green. The rule exempts an `xmlns` value and a list of its own,
+         * which lacks these hosts. Only a host (or path) that exists to name things belongs here; an ordinary site
+         * that also names a namespace takes an explained disable comment where it is used.
+         */
+        'unicorn/prefer-https': [
+          'error',
+          {
+            ignore: [
+              // XMP and the other Adobe formats.
+              /^http:\/\/ns\.adobe\.com(?:\/|$)/u,
+              // OOXML, the Strict variant.
+              /^http:\/\/purl\.oclc\.org\/ooxml(?:\/|$)/u,
+              // OOXML, the parts Microsoft Office adds to it, XAML, Windows events, WMI, SOAP and WS-*.
+              /^http:\/\/schemas\.(?:microsoft\.com|openxmlformats\.org|xmlsoap\.org)(?:\/|$)/u
+            ]
+          }
+        ],
+        /*
          * Iterator helpers (`Iterator#some` and friends) are ES2025, so this belongs with `no-array-reverse` and
          * `no-array-sort` above: the same ES2022 floor rules it out, and the same note applies -- revisit them
          * together if that floor moves.
