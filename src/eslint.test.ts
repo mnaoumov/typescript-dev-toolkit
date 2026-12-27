@@ -24,6 +24,7 @@ import {
 } from './shared-config-files.ts';
 
 const {
+  mockAssertEnvExample,
   mockCp,
   mockExecFromRoot,
   mockExistsSync,
@@ -31,12 +32,17 @@ const {
   mockResolvePathFromRootSafe,
   mockResolveToolCommand
 } = vi.hoisted(() => ({
+  mockAssertEnvExample: vi.fn(),
   mockCp: vi.fn(),
   mockExecFromRoot: vi.fn(),
   mockExistsSync: vi.fn<(path: string) => boolean>(),
   mockFeatures: { typescript: true },
   mockResolvePathFromRootSafe: vi.fn<(params: ResolvePathFromRootSafeParams) => string>(),
   mockResolveToolCommand: vi.fn<(params: ResolveToolCommandParams) => string[]>()
+}));
+
+vi.mock('./env-example.ts', () => ({
+  assertEnvExample: mockAssertEnvExample
 }));
 
 vi.mock('./root.ts', () => ({
@@ -137,6 +143,20 @@ describe('lint', () => {
       expect.anything()
     );
     expect(mockCp).not.toHaveBeenCalled();
+  });
+
+  it('should check the .env.example of a clean project with the options of the caller', async () => {
+    mockExistsSync.mockReturnValue(true);
+    const envExample = { additionalKeys: { MY_KEY: 'read by the build' } };
+    await lint({ envExample });
+    expect(mockAssertEnvExample).toHaveBeenCalledWith(envExample);
+  });
+
+  it('should not check the .env.example of a project with lint problems', async () => {
+    mockExistsSync.mockReturnValue(true);
+    mockExecFromRoot.mockResolvedValue(makeResult({ exitCode: 1 }));
+    await expect(lint()).rejects.toThrow(LINT_PROBLEMS_MESSAGE);
+    expect(mockAssertEnvExample).not.toHaveBeenCalled();
   });
 
   it('should pass --fix when shouldFix is true', async () => {

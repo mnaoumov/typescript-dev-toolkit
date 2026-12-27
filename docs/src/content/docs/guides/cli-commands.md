@@ -147,6 +147,48 @@ The shared configuration requires readonly property references in interfaces and
 
 Biome (`linters/biome`) lints with its recommended rules from the shared `biome.json`, which also turns off `useLiteralKeys` (TypeScript's `noPropertyAccessFromIndexSignature` asks for the opposite) and the unused-variable rules in `.astro`, `.svelte` and `.vue` files, whose markup Biome does not read.
 
+#### The `.env.example` check
+
+Every command wrapped in `wrapCliTask` loads the project's `.env` file, so `lint` ends with a check that the next person to clone the repository can tell what goes in it. It runs after either linter passes, reads the whole project even when `lint` is given a few files, and fails when:
+
+1. no `.gitignore` file covers `.env`;
+2. `.env` is tracked by git;
+3. the code reads a key that `.env.example` does not name;
+4. a key in `.env.example` has no comment directly above it.
+
+A project whose code reads no key of its own needs no `.env.example`. Otherwise it looks like this, with an optional key commented out:
+
+```sh
+# The key of the map service, from its account page. Required.
+MAP_API_KEY=your-key-here
+
+# Where the export goes. Optional.
+# EXPORT_FOLDER=path/to/folder
+```
+
+Only files git tracks count, so the check answers the same in CI, where there is no `.env`, as on your machine. A key that stands only in your own `.env` is never reported, a new `.env.example` has to be staged before it counts, and a pattern in `.git/info/exclude` or in your global excludes file does not count as ignoring `.env`. Outside a git repository the check prints a warning and passes.
+
+A key counts as read when a JavaScript or TypeScript file holds `process.env.KEY`, `process.env['KEY']`, `env['KEY']` or `const { KEY } = process.env`. These do not count:
+
+1. a variable the shell, the operating system, CI or a build tool sets, such as `PATH`, `CI` or `GITHUB_TOKEN`;
+2. a key the code itself assigns, for a program it starts, or only deletes;
+3. a key a workflow in `.github/workflows` sets;
+4. a read in a unit test, or in a `.github`, `dist`, `templates` or `test-fixtures` folder. An integration test does count.
+
+A package built on this one, whose own commands read a key, passes it in `envExample`, together with globs of files to leave out:
+
+<!-- snippet-check: context import { lint } from '@mnaoumov/typescript-dev-toolkit/linters/auto'; -->
+```typescript
+await lint({
+  envExample: {
+    additionalKeys: { BUILD_FOLDER: 'read by the development build' },
+    ignoredPaths: ['vendor/**']
+  }
+});
+```
+
+To skip the check, set `ENV_EXAMPLE=0`. `assertEnvExample` in `@mnaoumov/typescript-dev-toolkit/env-example` runs it on its own.
+
 ### Lint Markdown
 
 ```typescript

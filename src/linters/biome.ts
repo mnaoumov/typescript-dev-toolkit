@@ -4,6 +4,9 @@
  * Lints the project with Biome.
  */
 
+import type { EnvExampleOptions } from '../env-example.ts';
+
+import { assertEnvExample } from '../env-example.ts';
 import {
   BIOME_EXPLICIT_PATHS_ARGUMENTS,
   ensureBiomeConfig
@@ -23,6 +26,11 @@ export interface LintOptions {
   readonly defaultConfigFilePath?: string | undefined;
 
   /**
+   * What the caller adds to the `.env.example` check that follows the lint: see {@link assertEnvExample}.
+   */
+  readonly envExample?: EnvExampleOptions | undefined;
+
+  /**
    * Optional file paths to lint. If omitted, lints the entire project.
    */
   readonly paths?: string[] | undefined;
@@ -36,7 +44,8 @@ export interface LintOptions {
 }
 
 /**
- * Lint the project with Biome.
+ * Lint the project with Biome, then check its `.env.example` with {@link assertEnvExample}, which reads the whole project
+ * even when `paths` names a few files.
  *
  * A warning fails the run, as it does for ESLint: Biome exits `0` on warnings unless it is given
  * `--error-on-warnings`.
@@ -45,7 +54,7 @@ export interface LintOptions {
  * @returns A {@link Promise} that resolves when the project lints clean.
  */
 export async function lint(options: LintOptions = {}): Promise<void> {
-  const { defaultConfigFilePath, paths, shouldFix } = options;
+  const { defaultConfigFilePath, envExample, paths, shouldFix } = options;
   await ensureBiomeConfig({ defaultConfigFilePath });
   const hasPaths = paths !== undefined && paths.length > 0;
 
@@ -57,4 +66,6 @@ export async function lint(options: LintOptions = {}): Promise<void> {
     ...(hasPaths ? BIOME_EXPLICIT_PATHS_ARGUMENTS : []),
     { batchedArguments: hasPaths ? paths : [RepoPaths.CurrentFolder] }
   ]);
+
+  await assertEnvExample(envExample);
 }
