@@ -1,8 +1,7 @@
-import type {
-  ESLint,
-  Linter
-} from 'eslint';
+import type { ESLint } from 'eslint';
 
+import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
+import { Linter } from 'eslint';
 import {
   describe,
   expect,
@@ -137,6 +136,45 @@ describe('defineEslintConfigs', () => {
     const otherConfigs = configs.filter((config) => !testFileConfigs.includes(config));
     expect(findRuleEntry(testFileConfigs, ruleName)).toBe('off');
     expect(findRuleEntry(otherConfigs, ruleName)).toBe('error');
+  });
+
+  describe('unicorn/prefer-https', () => {
+    /**
+     * Fixes a snippet with the shared configuration's own entry of the rule.
+     *
+     * @param code - The code to fix.
+     * @returns The fixed code.
+     */
+    function fixHttpUrls(code: string): string {
+      const ruleName = 'unicorn/prefer-https';
+      const configs = defineEslintConfigs();
+      const plugins = ensureNonNullable(getRegisteredPlugins(configs).find((registeredPlugins) => 'unicorn' in registeredPlugins));
+      const ruleEntry = findRuleEntry(configs, ruleName) ?? 'error';
+      const result = new Linter().verifyAndFix(code, { plugins, rules: { [ruleName]: ruleEntry } });
+      expect(result.messages).toEqual([]);
+      return result.output;
+    }
+
+    it.each([
+      'http://ns.adobe.com/xap/1.0/',
+      'http://purl.oclc.org/ooxml/officeDocument/relationships',
+      'http://schemas.microsoft.com/win/2004/08/events/event',
+      'http://schemas.openxmlformats.org',
+      'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+      'http://schemas.xmlsoap.org/ws/2004/09/policy'
+    ])('should keep the XML namespace %s', (namespace) => {
+      const code = `const NAMESPACE = '${namespace}';`;
+      expect(fixHttpUrls(code)).toBe(code);
+    });
+
+    it.each([
+      'example.com/page',
+      'ns.adobe.com.example.com/xap/1.0/',
+      'purl.oclc.org/other',
+      'www.openxmlformats.org/'
+    ])('should still rewrite the ordinary link to %s', (address) => {
+      expect(fixHttpUrls(`const LINK = 'http://${address}';`)).toBe(`const LINK = 'https://${address}';`);
+    });
   });
 
   it('should pin the Node version of the compatibility rules when given one', () => {
