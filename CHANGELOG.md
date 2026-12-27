@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 16.2.0
+
+This release has 1 new feature, 4 fixes and 1 documentation change. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **commitlint:** refuse a commit message or changelog entry in a non-Latin script
+
+### Fixed
+
+- **eslint:** keep XML namespace URIs out of the prefer-https rewrite
+- **markdownlint:** report a line break written as two trailing spaces
+- **changelog:** list the text of a breaking-change footer in the release notes
+- **version:** keep a GitHub rate limit from discarding a passed release gate
+
+### Documentation
+
+- **agents:** correct the number of commits the per-line test refused
+
 ## 16.1.1
 
 This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
