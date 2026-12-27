@@ -138,6 +138,43 @@ describe('defineEslintConfigs', () => {
     expect(findRuleEntry(otherConfigs, ruleName)).toBe('error');
   });
 
+  describe('unicorn/prefer-node-protocol', () => {
+    const RULE_NAME = 'unicorn/prefer-node-protocol';
+
+    /**
+     * Fixes a snippet with the shared configuration's own entry of the rule, which comes from the plugin's recommended set.
+     *
+     * @param code - The code to fix.
+     * @returns The fixed code.
+     */
+    function fixNodeImports(code: string): string {
+      const configs = defineEslintConfigs();
+      const plugins = ensureNonNullable(getRegisteredPlugins(configs).find((registeredPlugins) => 'unicorn' in registeredPlugins));
+      const ruleEntry = ensureNonNullable(findRuleEntry(configs, RULE_NAME));
+      return new Linter().verifyAndFix(code, { plugins, rules: { [RULE_NAME]: ruleEntry } }).output;
+    }
+
+    it('should be an error', () => {
+      expect(findRuleEntry(defineEslintConfigs(), RULE_NAME)).toBe('error');
+    });
+
+    it.each([
+      ['import fs from \'fs\';', 'import fs from \'node:fs\';'],
+      ['export * from \'fs/promises\';', 'export * from \'node:fs/promises\';'],
+      ['await import(\'path\');', 'await import(\'node:path\');'],
+      ['const os = require(\'os\');', 'const os = require(\'node:os\');']
+    ])('should fix %s', (code, fixedCode) => {
+      expect(fixNodeImports(code)).toBe(fixedCode);
+    });
+
+    it.each([
+      'import fs from \'node:fs\';',
+      'import { App } from \'obsidian\';'
+    ])('should keep %s', (code) => {
+      expect(fixNodeImports(code)).toBe(code);
+    });
+  });
+
   describe('unicorn/prefer-https', () => {
     /**
      * Fixes a snippet with the shared configuration's own entry of the rule.
