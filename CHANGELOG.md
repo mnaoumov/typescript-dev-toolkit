@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 17.0.0
+
+This release has 1 breaking change.
+
+### Breaking changes
+
+- **lint:** check that `.env` is ignored and `.env.example` names every key
+  - `lint` fails a project whose `.env` is tracked or not gitignored, or whose `.env.example` misses a key the code reads or a comment above a key. Add what the error lists, or set `ENV_EXAMPLE=0` to skip the check.
+
 ## 16.2.0
 
 This release has 1 new feature, 4 fixes and 1 documentation change. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
