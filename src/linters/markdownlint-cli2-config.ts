@@ -14,6 +14,7 @@ import { CLAUDE_WORKTREES_IGNORE_GLOB } from './lint-ignores.ts';
 import { NODE_MODULES_IGNORE_GLOB } from './markdownlint-ignores.ts';
 import { noBareChangelogIssueReferenceRule } from './markdownlint-rules/no-bare-changelog-issue-reference.ts';
 import { noSoftBreakInParagraphRule } from './markdownlint-rules/no-soft-break-in-paragraph.ts';
+import { preferNodeProtocolInCodeRule } from './markdownlint-rules/prefer-node-protocol-in-code.ts';
 
 /**
  * Default markdownlint-cli2 configuration for the Obsidian Dev Utils.
@@ -69,11 +70,15 @@ export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
     // key in its own `scripts/markdownlint-cli2-config.ts` — the same seam this repo uses for `ignores`.
     // This repo's own override does exactly that, and is the worked example.
     'no-soft-break-in-paragraph': false,
+    // A code block that names a built-in Node.js module without its `node:` prefix. `unicorn/prefer-node-protocol` holds
+    // source files to the prefix, and no ESLint run reads an example in Markdown.
+    'prefer-node-protocol-in-code': true,
     'relative-links': true
   },
   customRules: [
     noBareChangelogIssueReferenceRule,
     noSoftBreakInParagraphRule,
+    preferNodeProtocolInCodeRule,
     relativeLinksRule
   ],
   // Every `.gitignore` in the tree, and up to the repository root — git's own default behavior. A path git
