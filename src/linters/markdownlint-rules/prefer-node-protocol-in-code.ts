@@ -10,8 +10,10 @@
  *
  * Every code block is read, whatever its info string says. A shell block holding `node -e "require('fs')"` and an
  * Obsidian `code-button` block are examples too, and the patterns are JavaScript's own, so they match nothing in another
- * language. Prose and inline code are left alone, because they often name the bare spelling in order to discuss it. So is
- * a member call such as `window.require('fs')`, as in the ESLint rule.
+ * language. Prose and inline code are left alone, because they often name the bare spelling in order to discuss it.
+ *
+ * A member call such as `window.require('fs')` is reported too, as `typescript-dev-toolkit/prefer-node-protocol-in-member-require`
+ * does in source files.
  *
  * A block that has to show the bare spelling is wrapped in `markdownlint-disable` / `markdownlint-enable` comments.
  */
@@ -44,7 +46,7 @@ const CODE_LINE_TOKEN_TYPE = 'codeFlowValue';
  * `from` counts only after a closing brace or an `import` / `export` on the same line, because a bare `from "events"` is
  * also SQL.
  */
-const MODULE_REFERENCE_REG_EXP = /(?:\}\s*from|\b(?:import|export)\s[^'"]*\bfrom|(?<![\w$.])import|(?<![\w$.])(?:import|require|require\.resolve)\s*\()\s*['"](?=(?<moduleName>[\w/]+)['"])/g;
+const MODULE_REFERENCE_REG_EXP = /(?:\}\s*from|\b(?:import|export)\s[^'"]*\bfrom|(?<![\w$.])import|(?<![\w$.])import\s*\(|(?<![\w$])require(?:\.resolve)?\s*(?:\?\.\s*)?\()\s*['"](?=(?<moduleName>[\w/]+)['"])/g;
 
 /**
  * The prefix the rule asks for.

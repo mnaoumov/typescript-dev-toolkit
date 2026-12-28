@@ -26,6 +26,7 @@ import { noUsedUnderscoreVariables } from './no-used-underscore-variables.ts';
 import { paramsOptionsNameMatch } from './params-options-name-match.ts';
 import { preferDedent } from './prefer-dedent.ts';
 import { preferLogicalOperatorOverTernary } from './prefer-logical-operator-over-ternary.ts';
+import { preferNodeProtocolInMemberRequire } from './prefer-node-protocol-in-member-require.ts';
 import { preferNoopAsync } from './prefer-noop-async.ts';
 import { preferSpread } from './prefer-spread.ts';
 import { readonlyInterfaceMembers } from './readonly-interface-members.ts';
@@ -58,6 +59,7 @@ export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
   'params-options-name-match': paramsOptionsNameMatch,
   'prefer-dedent': preferDedent,
   'prefer-logical-operator-over-ternary': preferLogicalOperatorOverTernary,
+  'prefer-node-protocol-in-member-require': preferNodeProtocolInMemberRequire,
   'prefer-noop-async': preferNoopAsync,
   'prefer-spread': preferSpread,
   'readonly-interface-members': readonlyInterfaceMembers,

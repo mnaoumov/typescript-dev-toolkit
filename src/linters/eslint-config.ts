@@ -538,6 +538,7 @@ function getInHousePluginConfigs(context: EslintConfigContext): Linter.Config[] 
         'typescript-dev-toolkit/params-options-name-match': 'error',
         'typescript-dev-toolkit/prefer-dedent': 'error',
         'typescript-dev-toolkit/prefer-logical-operator-over-ternary': 'error',
+        'typescript-dev-toolkit/prefer-node-protocol-in-member-require': 'error',
         'typescript-dev-toolkit/prefer-noop-async': 'error',
         'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',

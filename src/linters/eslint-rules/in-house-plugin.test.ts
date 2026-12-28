@@ -33,6 +33,7 @@ describe('in-house plugin', () => {
       'params-options-name-match',
       'prefer-dedent',
       'prefer-logical-operator-over-ternary',
+      'prefer-node-protocol-in-member-require',
       'prefer-noop-async',
       'prefer-spread',
       'readonly-interface-members',
