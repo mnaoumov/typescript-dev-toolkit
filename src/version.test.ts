@@ -751,6 +751,26 @@ describe('getReleaseNotes', () => {
     expect(notes).toContain('https://github.com/user/repo/compare/0.9.0...1.0.0');
   });
 
+  it.each([
+    ['the highest lower version, not the newest tag', '2.0.0\n1.10.0\n1.9.0', '2.0.0', 'compare/1.10.0...2.0.0'],
+    ['the previous release of an older major for its fix release', '1.9.0\n1.9.1\n1.8.0', '1.9.1', 'compare/1.9.0...1.9.1'],
+    ['the last pre-release for the release after it', '2.0.0-beta.2\n2.0.0-beta.10\n2.0.0\n1.0.0', '2.0.0', 'compare/2.0.0-beta.10...2.0.0'],
+    ['nothing when the other tags are not versions', 'nightly\n1.0.0\n', '1.0.0', 'commits/1.0.0'],
+    ['nothing when every other version is higher', '1.0.0\n1.1.0', '1.0.0', 'commits/1.0.0'],
+    ['a tag written with a v', 'v0.9.0\n1.0.0', '1.0.0', 'compare/v0.9.0...1.0.0']
+  ])('should compare with %s', async (_title, tags, version, expected) => {
+    mockReadFile.mockResolvedValue(`# CHANGELOG\n\n## ${version}\n\nText\n`);
+    mockExecFromRoot.mockResolvedValueOnce(tags).mockResolvedValueOnce('https://github.com/user/repo');
+    await expect(getReleaseNotes(version)).resolves.toBe(`Text\n\n**Full Changelog**: https://github.com/user/repo/${expected}`);
+    expect(mockExecFromRoot).toHaveBeenCalledWith(['git', 'tag', '--merged', `refs/tags/${version}`], { isQuiet: true });
+  });
+
+  it.each(['## [1.2.3] - 2026-11-19', '## v1.2.3', '## 1.2.3 (2026-11-19)'])('should find the section under %s', async (heading) => {
+    mockReadFile.mockResolvedValue(`# CHANGELOG\n\n## 1.2.30\n\nNewer\n\n${heading}\n\n- a fix\n\n## [1.2.2]\n\n- another\n`);
+    mockExecFromRoot.mockResolvedValueOnce('1.2.3').mockResolvedValueOnce('https://github.com/user/repo');
+    await expect(getReleaseNotes('1.2.3')).resolves.toBe('- a fix\n\n**Full Changelog**: https://github.com/user/repo/commits/1.2.3');
+  });
+
   it('should use commits URL when no previous tag exists', async () => {
     mockReadFile.mockResolvedValue('# CHANGELOG\n\n');
     mockExecFromRoot
