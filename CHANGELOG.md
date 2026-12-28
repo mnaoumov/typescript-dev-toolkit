@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## 18.0.0
+
+This release has 1 breaking change, 2 new features, 1 fix and 1 documentation change. 2 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### Breaking changes
+
+- **lint:** report words that judge a person or a choice, and retired terms
+  - `lint` and `lint:md` report a listed word, such as `dummy` or `whitelist`, in a name, a comment, a text or a document. Use the replacement the message gives, exempt a word with the `ignore` option of `no-judging-words`, or turn the rule off.
+
+### New
+
+- **eslint:** require the node: prefix in a member call of require
+- **markdownlint:** require the node: prefix on built-in modules in code blocks
+
+### Fixed
+
+- **docs-site:** keep the closing bracket out of a JSDoc autolink
+
+### Documentation
+
+- **agents:** correct how to wait out a GitHub rate limit before resuming a release
+
 ## 17.0.0
 
 This release has 1 breaking change.
