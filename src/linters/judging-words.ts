@@ -5,7 +5,7 @@
  *
  * The list holds words that judge a person or a person's choice (`dummy`, `paranoid`) and terms the industry retired for
  * that reason (`whitelist`), each with a replacement. The retired terms are those of tier 1 of the Inclusive Naming
- * Initiative's word lists, <https://inclusivenaming.org/word-lists/>.
+ * Initiative's [word lists](https://inclusivenaming.org/word-lists/).
  *
  * A text is read as words, so one entry finds `whitelist`, `white-list`, `whiteList`, `WHITE_LIST` and `isWhitelisted`.
  */
