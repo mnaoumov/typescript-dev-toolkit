@@ -1,0 +1,24 @@
+# Releasing this package
+
+`npm run release '--' <patch|minor|major>` runs the gate, bumps the version, writes `CHANGELOG.md`, commits, tags, pushes and creates the GitHub release. The release carries no assets. Publishing the release triggers `.github/workflows/publish-npm.yml`, which builds and packs the package in a read-only job and publishes the tarball from a second job that runs no install, through npm trusted publishing (OIDC): no npm token exists anywhere, and a publish from a developer machine is not possible. The package's trusted publisher on npmjs.com names this repository and `publish-npm.yml`; renaming the workflow breaks publishing until that setting matches.
+
+`1.0.0` was published once from the `obsidian-dev-utils` workspace, all five packages together, because each package's tooling depends on siblings that were not on npm yet. This repository releases from `1.0.1` on; the `1.0.0` tag marks where it took over.
+
+## Local and CI stages
+
+A release is two stages, split across two machines on purpose:
+
+1. **Local** — `npm run release -- <patch|minor|…>` runs the checks and the build, bumps the version, writes the changelog, commits, tags, pushes, and creates the **GitHub release**. It stops there; it does **not** publish to NPM (`scripts/version.ts` no longer calls `publish()`).
+2. **CI** — the `release: published` event triggers `.github/workflows/publish-npm.yml`, whose `build` job reinstalls, rebuilds (`dist/` is gitignored, so the tarball's contents exist only after a build) and runs `npm pack` with `contents: read` alone, and whose `publish` job runs no checkout and no install: it publishes that tarball with `npm publish ./<tarball> --tag <latest|beta>`, the dist-tag derived from whether the `package.json` version is a pre-release. A tarball publish runs no lifecycle script, so nothing of the package runs in the job that holds the OIDC identity.
+
+The publish authenticates with **npm trusted publishing** (OIDC), not a token: the job's `id-token: write` permission lets the npm CLI trade a short-lived GitHub OIDC token for a publish grant, and provenance is generated automatically. Consequences worth knowing before touching any of this:
+
+- **No `NPM_TOKEN` exists anywhere** — not in repo secrets, not in a local `.env`. `publish()` reads no credentials, and publishing from a developer machine is simply not possible (trusted publishing works only from the configured CI). A "how do I publish locally?" answer does not exist; re-run the workflow.
+- **The npmjs.com side names the workflow file** (Package settings → Trusted publisher: owner, repo, workflow filename `publish-npm.yml`, case-sensitive). Renaming or moving that file breaks publishing with an auth error that says nothing about the rename — update the setting in the same change.
+- Requires npm ≥ `11.5.1` and Node ≥ `22.14.0`; the version in `.nvmrc` satisfies both.
+- `workflow_dispatch` is also wired up, so a failed publish can be retried from the Actions tab without cutting a new release.
+- **Because CI rebuilds, anything the tarball needs must happen in `npm run build` — never in `scripts/version.ts`.** The release script runs only on the maintainer's machine, so a step placed there reaches the local `dist/` and nothing else, while CI publishes a `dist/` that never saw it. This is not hypothetical: the placeholder substitution used to live in `prepareGitHubRelease`, and every release from `94.7.0` (the one that moved publishing to CI) through `96.0.0` shipped a literal `$(LIBRARY_VERSION)`, which made `initPluginContext` throw `Invalid argument not valid semver` in every consumer. It is now the build step `build:stamp-generated`, which throws if the declaration it rewrites is missing, so an unstamped publish fails the build instead of reaching NPM. Verify a release with `npm pack obsidian-dev-utils@<version>` and grep the extracted `dist/lib/esm/generated-during-build.mjs` for the stamped value.
+
+## The command in `PowerShell`
+
+- **In PowerShell, QUOTE the `--` separator: `npm run release '--' <type> --no-changelog-editing`.** PowerShell consumes a bare `--` as its own end-of-parameters token, so npm never receives the separator and parses the following flag as npm's own config — `npm run release -- minor --no-changelog-editing` dies with `EUNKNOWNCONFIG … Unknown cli flag: --changelog-editing` before `scripts/version.ts` starts. The positional bump type forwards either way, which is what makes the error read like a bad flag name. This is a shell-quoting issue, not an npm 12 regression: with the same npm 12.0.2 the bare form forwards correctly from bash, and the quoted form forwards correctly from PowerShell (verified both ways, 2026-09-01). `npx jiti scripts/version.ts <type> --no-changelog-editing` also works from any shell — the npm script is only `jiti scripts/version.ts`, so it is the same code path with no separator to lose.
