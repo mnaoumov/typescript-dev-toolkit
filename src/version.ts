@@ -29,9 +29,12 @@ import { basename } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import {
+  compare,
   inc,
+  lt,
   parse,
-  prerelease
+  prerelease,
+  valid
 } from 'semver';
 
 import type {
@@ -551,6 +554,11 @@ const DEFAULT_PREID = 'beta';
 const FEAT_TYPE = 'feat';
 
 /**
+ * A changelog section heading, with the version it names.
+ */
+const CHANGELOG_VERSION_HEADING_REG_EXP = /^## +\[?v?(?<version>\d[^\s\]]*)/;
+
+/**
  * The directive {@link getCreditedAuthorsSpellingDirective} writes, with the blank line before it.
  */
 const SPELLING_DIRECTIVE_REG_EXP = /\n*<!-- cspell:ignore [^\n]*-->/g;
@@ -827,6 +835,10 @@ export async function getNewVersion(versionUpdateType: string): Promise<string> 
  * When the package is published to npm from this repository, a `**npm**: <version page>` paragraph goes right before
  * the `**Full Changelog**` line (see {@link getNpmVersionLinkLine}).
  *
+ * The `**Full Changelog**` line compares with the highest lower version whose tag the new version's tag contains, so
+ * a fix release of an older major is compared with that major's previous release and not with the newest tag. With no
+ * such tag, as for a first release, it links the commits of the new version.
+ *
  * @param newVersion - The new version number for which to get the release notes.
  * @returns A {@link Promise} that resolves to the release notes for the specified version.
  */
@@ -837,9 +849,8 @@ export async function getReleaseNotes(newVersion: string): Promise<string> {
   const section = extractChangelogSection(content, newVersion).replaceAll(SPELLING_DIRECTIVE_REG_EXP, '');
   let releaseNotes = section ? `${section}\n\n` : '';
 
-  const tagOutput = await execFromRoot('git tag --sort=-creatordate', { isQuiet: true });
-  const tags = tagOutput.split(/\r?\n/);
-  const previousVersion = tags[1];
+  const tagOutput = await execFromRoot(['git', 'tag', '--merged', `refs/tags/${newVersion}`], { isQuiet: true });
+  const previousVersion = findPreviousVersionTag(tagOutput.split(/\r?\n/), newVersion);
 
   const repoUrl = await execFromRoot('gh repo view --json url -q .url', { isQuiet: true });
 
@@ -1915,7 +1926,7 @@ async function editReleaseFiles(params: EditReleaseFilesParams): Promise<void> {
 
 function extractChangelogSection(changelogContent: string, version: string): string {
   const lines = changelogContent.split(/\r?\n/);
-  const headingIndex = lines.indexOf(`## ${version}`);
+  const headingIndex = lines.findIndex((line) => CHANGELOG_VERSION_HEADING_REG_EXP.exec(line)?.groups?.['version'] === version);
   if (headingIndex === -1) {
     return '';
   }
@@ -1925,6 +1936,20 @@ function extractChangelogSection(changelogContent: string, version: string): str
   const bodyEndIndex = nextHeadingOffset === -1 ? lines.length : bodyStartIndex + nextHeadingOffset;
   return lines.slice(bodyStartIndex, bodyEndIndex).join('\n').trim();
 }
+/**
+ * Finds the release a version is compared with: the highest version below it among its tags.
+ *
+ * @param tags - The tags the version's own tag contains, itself included. A tag that is not a version is skipped.
+ * @param version - The version being released.
+ * @returns The tag as written, or `null` when no lower version is tagged.
+ */
+function findPreviousVersionTag(tags: readonly string[], version: string): null | string {
+  return tags
+    .map((tag) => tag.trim())
+    .filter((tag) => valid(tag) !== null && lt(tag, version))
+    .sort((left, right) => compare(right, left))[0] ?? null;
+}
+
 /**
  * Derives the lowest bump a commit range may be published under, from the Conventional-Commits markers the
  * commits in it carry.
@@ -2065,6 +2090,9 @@ async function getNpmPackReleaseAssetPaths(): Promise<string[]> {
  * Ending at the end of the file is not an edge case but the normal shape of a FIRST release: sections are
  * prepended, so the newest one is bounded by the previous release only once a previous release exists. The
  * regex this replaced required a trailing `\n\n##`, so every `1.0.0` silently published empty release notes.
+ * The heading is `## <version>`, as this package writes it, or one of the forms a changelog kept by hand uses:
+ * `## [<version>]`, `## v<version>`, either followed by a date.
+ *
  * Terminating on `'## '` WITH its trailing space is what keeps an `###` sub-heading inside the section
  * instead of truncating it there.
  *
