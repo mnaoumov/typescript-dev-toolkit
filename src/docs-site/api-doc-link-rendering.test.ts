@@ -160,6 +160,18 @@ describe('api-doc link rendering edge cases', () => {
     expect(renderMdxProse('```js\nconst x = 1;\n```', new Map())).toBe('```js\nconst x = 1;\n```');
   });
 
+  it('renders an autolink as a link whose URL does not take the closing bracket', () => {
+    expect(renderMdxProse('See <https://example.com/lists/>.', new Map())).toBe('See [https://example.com/lists/](https://example.com/lists/).');
+    expect(renderMdxProse('See <https://example.com/a_(b)>.', new Map())).toBe('See [https://example.com/a_(b)](https://example.com/a_%28b%29).');
+    expect(markdownToHtml(resolveLinks('See <https://example.com/lists/>.', new Map()))).toBe('See <a href="https://example.com/lists/">https://example.com/lists/</a>.');
+  });
+
+  it('leaves an autolink inside a code span or a link target alone', () => {
+    const text = '`<https://example.com/>` [text](<https://example.com/>)';
+
+    expect(renderMdxProse(text, new Map())).toBe(text);
+  });
+
   it('links Object methods to MDN and keeps existing links', () => {
     const rendered = renderTypeWithLinks('Object.keys | [Kept](https://kept)', new Map());
 

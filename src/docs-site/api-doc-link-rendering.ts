@@ -404,7 +404,7 @@ export function resolveExternalTypeUrl(name: string): null | string {
 }
 
 /**
- * Resolve `@link` tags, with or without a `| display text` part, in description text
+ * Resolve `@link` tags, with or without a `| display text` part, and `<https://...>` autolinks in description text
  *
  * @param text - The text.
  * @param allTypes - Every documented type, keyed by `${namespace}#${name}`.
@@ -412,7 +412,7 @@ export function resolveExternalTypeUrl(name: string): null | string {
  * @returns The text with markdown links.
  */
 export function resolveLinks(text: string, allTypes: Map<string, TypeInfo>, selfNamespace?: string): string {
-  return replaceRegExpMatches(text, /\{@link\s+(?<target>[^|}]+?)(?:\s*\|\s*(?<display>[^}]+?))?\}/g, (match) => {
+  return replaceRegExpMatches(expandAutolinks(text), /\{@link\s+(?<target>[^|}]+?)(?:\s*\|\s*(?<display>[^}]+?))?\}/g, (match) => {
     const target = getMandatoryNamedGroup(match, 'target').trim();
     const display = (getOptionalNamedGroup(match, 'display')?.trim() ?? target).replaceAll(/\\(?=[<>{}])/g, '');
 
@@ -534,6 +534,23 @@ function disambiguate(base: string, used: Set<string>, keyOf: (segment: string) 
   }
   used.add(keyOf(segment));
   return segment;
+}
+
+/**
+ * Write each `<https://...>` autolink as an ordinary markdown link, leaving code spans and existing links alone.
+ *
+ * MDX has no autolinks, so the page would carry an escaped `\<` before a bare URL, and the site's Markdown renderer
+ * links a bare URL together with the closing `>`, which gives a broken `.../%3E` link.
+ *
+ * @param text - The text.
+ * @returns The text without autolinks.
+ */
+function expandAutolinks(text: string): string {
+  return replaceRegExpMatches(text, /`[^`]*`|\[[^\]]*\]\([^)]*\)|<(?<url>https?:\/\/[^\s<>]+)>/g, (match) => {
+    const url = getOptionalNamedGroup(match, 'url');
+    // A parenthesis would end the link target early.
+    return url ? `[${url}](${url.replaceAll('(', '%28').replaceAll(')', '%29')})` : match[0];
+  });
 }
 
 function getBasePath(): string {
