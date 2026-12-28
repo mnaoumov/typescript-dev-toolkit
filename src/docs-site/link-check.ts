@@ -568,7 +568,7 @@ function isTransientStatus(status: number): boolean {
 /*
  * GitHub answers a site's own Edit page links (one per page, all on github.com) with a 429 well past the retry budget: on
  * 2026-12-08 a 65-page site failed its CI build on 15 of them. The markdown lint warns on a 408 and a 429 for the same
- * reason (see AGENTS.md).
+ * reason (see docs/agents/markdown-link-check.md).
  */
 function isUnverifiableStatus(status: number): boolean {
   return status === HTTP_REQUEST_TIMEOUT_STATUS || status === HTTP_TOO_MANY_REQUESTS_STATUS;
