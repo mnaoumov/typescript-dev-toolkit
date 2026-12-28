@@ -131,7 +131,7 @@ export async function readJson<T>(path: string): Promise<T> {
  * @param path - The path to the JSON file.
  * @returns The parsed JSON object of type `T`.
  */
-// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- We need to use the dummy parameter to get type inference.
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- We need to use the extra type parameter to get type inference.
 export function readJsonSync<T>(path: string): T {
   return JSON.parse(readFileSync(path, 'utf-8')) as T;
 }

@@ -523,6 +523,7 @@ function getInHousePluginConfigs(context: EslintConfigContext): Linter.Config[] 
         'typescript-dev-toolkit/no-child-process-shell': 'error',
         'typescript-dev-toolkit/no-direct-dispose-call': 'error',
         'typescript-dev-toolkit/no-jsdoc-tag-in-code': 'error',
+        'typescript-dev-toolkit/no-judging-words': 'error',
         'typescript-dev-toolkit/no-keyword-identifiers': 'error',
         'typescript-dev-toolkit/no-muted-prompt': 'error',
         'typescript-dev-toolkit/no-top-level-global': 'error',

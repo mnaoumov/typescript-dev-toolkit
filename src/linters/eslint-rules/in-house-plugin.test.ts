@@ -22,6 +22,7 @@ describe('in-house plugin', () => {
       'no-child-process-shell',
       'no-direct-dispose-call',
       'no-jsdoc-tag-in-code',
+      'no-judging-words',
       'no-keyword-identifiers',
       'no-muted-prompt',
       'no-top-level-global',

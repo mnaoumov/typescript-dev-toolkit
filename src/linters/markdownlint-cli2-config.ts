@@ -13,6 +13,7 @@ import type { MarkdownlintCli2ConfigurationSchema as MarkdownlintCli2ConfigSchem
 import { CLAUDE_WORKTREES_IGNORE_GLOB } from './lint-ignores.ts';
 import { NODE_MODULES_IGNORE_GLOB } from './markdownlint-ignores.ts';
 import { noBareChangelogIssueReferenceRule } from './markdownlint-rules/no-bare-changelog-issue-reference.ts';
+import { noJudgingWordsRule } from './markdownlint-rules/no-judging-words.ts';
 import { noSoftBreakInParagraphRule } from './markdownlint-rules/no-soft-break-in-paragraph.ts';
 import { preferNodeProtocolInCodeRule } from './markdownlint-rules/prefer-node-protocol-in-code.ts';
 
@@ -62,6 +63,9 @@ export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
     // A `CHANGELOG.md` bullet ending in a bare `(#12)` or `(owner/repo#12)`: GitHub never links one in a repository
     // file. A repository whose `origin` is not on GitHub cannot link them, and turns this key off in its own config.
     'no-bare-changelog-issue-reference': true,
+    // Words that judge a person or a choice, and terms retired for that reason. A document about such a term takes
+    // `{ ignore: ['lazy'] }`, and a project with its own list takes `{ terms: { ... } }`.
+    'no-judging-words': true,
     // Registered but OFF by default. markdownlint enables an unlisted custom rule by default, so landing it
     // silent has to be said out loud. Every repo in this config's reach was hard-wrapped somewhere when this
     // landed, and the count is not knowable from a wrapped-line heuristic — one measured against a
@@ -77,6 +81,7 @@ export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
   },
   customRules: [
     noBareChangelogIssueReferenceRule,
+    noJudgingWordsRule,
     noSoftBreakInParagraphRule,
     preferNodeProtocolInCodeRule,
     relativeLinksRule
