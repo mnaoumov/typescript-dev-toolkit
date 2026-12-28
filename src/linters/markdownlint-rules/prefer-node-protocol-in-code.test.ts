@@ -53,6 +53,8 @@ describe('preferNodeProtocolInCodeRule', () => {
       ['a re-export', 'export * from \'path\';', 'export * from \'node:path\';'],
       ['a dynamic import', 'const os = await import(\'os\');', 'const os = await import(\'node:os\');'],
       ['a require call', 'const os = require(\'os\');', 'const os = require(\'node:os\');'],
+      ['a member call of require', 'electron.remote.require(\'vm\');', 'electron.remote.require(\'node:vm\');'],
+      ['an optional member call of require', 'window.require?.(\'fs\');', 'window.require?.(\'node:fs\');'],
       ['a require.resolve call', 'require.resolve(\'os\');', 'require.resolve(\'node:os\');']
     ])('%s', async (_caseName: string, code: string, fixedCode: string) => {
       const { findings, fixed } = await lintAndFix(wrapInFence(code));
@@ -92,7 +94,6 @@ describe('preferNodeProtocolInCodeRule', () => {
       ['a package', wrapInFence('import { App } from \'obsidian\';\nrequire(\'electron\');')],
       ['a relative module', wrapInFence('import { join } from \'./path\';')],
       ['a package with a built-in name in its path', wrapInFence('import x from \'@scope/fs\';')],
-      ['a member call', wrapInFence('window.require(\'fs\');\nelectron.remote.require(\'vm\');')],
       ['a function whose name ends in `require`', wrapInFence('_require(\'fs\');')],
       ['a string that is no module', wrapInFence('const kind = \'fs\';')],
       ['SQL', '```sql\nselect * from "events";\n```\n'],
