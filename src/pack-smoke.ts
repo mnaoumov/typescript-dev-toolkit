@@ -7,7 +7,7 @@
  *
  * It catches what the build's own checks cannot see from inside the repository: a file the `files` list leaves out of
  * the tarball, an `exports` entry naming a file that is not there, a module that needs an optional peer it was meant to
- * load lazily, a dependency that brings an optional peer into every install, and a bin that does not start.
+ * load on demand, a dependency that brings an optional peer into every install, and a bin that does not start.
  * `validateDependencies` and `validateBuiltSyntax` read the output as text; this loads it.
  */
 
