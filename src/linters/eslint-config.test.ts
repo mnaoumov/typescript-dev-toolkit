@@ -95,6 +95,7 @@ describe('defineEslintConfigs', () => {
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-undefined-return-type')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-node-protocol-in-member-require')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-spread')).toBe('error');
+    expect(findRuleEntry(configs, 'typescript-dev-toolkit/require-interactive-commit-tool')).toBe('error');
     expect(findRuleEntry(configs, 'unicorn/prefer-spread')).toBe('off');
   });
 
