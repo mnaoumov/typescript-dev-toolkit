@@ -22,6 +22,7 @@ vi.mock('node:fs/promises', () => ({
 }));
 vi.mock('./og-image.ts', () => ({
   computeOgHash: (): string => 'hash',
+  computeOgRendererHash: (): string => 'renderer',
   loadFonts: (): object[] => [{}],
   loadLogoDataUri: (): null => null,
   renderOgImage: render
@@ -56,6 +57,6 @@ describe('OG rendering concurrency', () => {
     expect(peak).toBe(expected);
     expect(render).toHaveBeenCalledTimes(6);
     expect(write.mock.calls.filter(([path]) => String(path).endsWith('.png'))).toHaveLength(6);
-    expect(write).toHaveBeenCalledWith('/og/.cache-manifest.json', expect.stringContaining('"logoHash": ""'));
+    expect(write).toHaveBeenCalledWith('/og/.cache-manifest.json', expect.stringContaining('"rendererHash": "renderer"'));
   });
 });
