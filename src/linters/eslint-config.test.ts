@@ -93,9 +93,11 @@ describe('defineEslintConfigs', () => {
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-top-level-global')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-child-process-shell')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/no-undefined-return-type')).toBe('error');
+    expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-default-parameters')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-node-protocol-in-member-require')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/prefer-spread')).toBe('error');
     expect(findRuleEntry(configs, 'typescript-dev-toolkit/require-interactive-commit-tool')).toBe('error');
+    expect(findRuleEntry(configs, 'unicorn/prefer-default-parameters')).toBe('off');
     expect(findRuleEntry(configs, 'unicorn/prefer-spread')).toBe('off');
   });
 
