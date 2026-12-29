@@ -32,6 +32,7 @@ import { preferNoopAsync } from './prefer-noop-async.ts';
 import { preferSpread } from './prefer-spread.ts';
 import { readonlyInterfaceMembers } from './readonly-interface-members.ts';
 import { readonlyMemberArrays } from './readonly-member-arrays.ts';
+import { requireInteractiveCommitTool } from './require-interactive-commit-tool.ts';
 import { requireMethodTemplate } from './require-method-template.ts';
 import { requireSuperCall } from './require-super-call.ts';
 
@@ -66,6 +67,7 @@ export const genericInHouseEslintRules: NonNullable<ESLint.Plugin['rules']> = {
   'prefer-spread': preferSpread,
   'readonly-interface-members': readonlyInterfaceMembers,
   'readonly-member-arrays': readonlyMemberArrays,
+  'require-interactive-commit-tool': requireInteractiveCommitTool,
   'require-method-template': requireMethodTemplate,
   'require-super-call': requireSuperCall
 };

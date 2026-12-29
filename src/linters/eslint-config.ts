@@ -543,6 +543,7 @@ function getInHousePluginConfigs(context: EslintConfigContext): Linter.Config[] 
         'typescript-dev-toolkit/prefer-noop-async': 'error',
         'typescript-dev-toolkit/prefer-spread': 'error',
         'typescript-dev-toolkit/readonly-interface-members': 'error',
+        'typescript-dev-toolkit/require-interactive-commit-tool': 'error',
         'typescript-dev-toolkit/require-method-template': 'error',
         'typescript-dev-toolkit/require-super-call': 'off'
       }

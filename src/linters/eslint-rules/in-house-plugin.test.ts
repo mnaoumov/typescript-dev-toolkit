@@ -39,6 +39,7 @@ describe('in-house plugin', () => {
       'prefer-spread',
       'readonly-interface-members',
       'readonly-member-arrays',
+      'require-interactive-commit-tool',
       'require-method-template',
       'require-super-call'
     ]);
