@@ -538,6 +538,7 @@ function getInHousePluginConfigs(context: EslintConfigContext): Linter.Config[] 
         'typescript-dev-toolkit/no-used-underscore-variables': 'error',
         'typescript-dev-toolkit/params-options-name-match': 'error',
         'typescript-dev-toolkit/prefer-dedent': 'error',
+        'typescript-dev-toolkit/prefer-default-parameters': 'error',
         'typescript-dev-toolkit/prefer-logical-operator-over-ternary': 'error',
         'typescript-dev-toolkit/prefer-node-protocol-in-member-require': 'error',
         'typescript-dev-toolkit/prefer-noop-async': 'error',
@@ -1066,6 +1067,12 @@ function getUnicornConfigs(context: EslintConfigContext): Linter.Config[] {
          * intentional one, and this codebase schedules fire-and-forget work as a core pattern.
          */
         'unicorn/prefer-await': 'off',
+        /*
+         * Replaced by `typescript-dev-toolkit/prefer-default-parameters`, which reports the same and only suggests the
+         * edit. Unicorn's fix turns `a ?? ''` into the default `{ a = '' }`, which no longer covers a `null` that the
+         * data holds and its declared type leaves out, so `lint:fix` changed behavior with no type error.
+         */
+        'unicorn/prefer-default-parameters': 'off',
         /*
          * All three reports read HTML out (`const html = el.innerHTML`), never write it, and for a read
          * `getHTML()` returns the same string. What it adds is shadow-root serialization options that nothing
