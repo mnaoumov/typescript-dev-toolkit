@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 18.1.0
+
+This release has 1 new feature and 3 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **eslint:** report a commit prompt that gets no terminal
+
+### Fixed
+
+- **docs-site:** strip import qualifiers that carry an attribute object
+- **docs-site:** re-render a damaged or outdated Open Graph card
+- **eslint:** stop --fix from dropping a null fallback
+
 ## 18.0.1
 
 This release has 1 fix. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
