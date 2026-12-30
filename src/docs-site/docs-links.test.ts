@@ -12,7 +12,8 @@ import {
 import { tmpdir } from 'node:os';
 import {
   dirname,
-  join
+  join,
+  resolve
 } from 'node:path';
 import process from 'node:process';
 import {
@@ -27,6 +28,7 @@ import {
 import { assertDocsLinksResolve } from './docs-links.ts';
 
 const SITE_BASE_URL = 'https://mnaoumov.dev/typescript-lib/';
+const CHECKOUT_DIRECTORY = resolve('/home/runner/work/lib/lib');
 const HTTP_OK = 200;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
@@ -153,14 +155,22 @@ describe('assertDocsLinksResolve', () => {
   });
 
   it.each([
-    { checkoutDirectory: '/home/runner/work/lib/lib' },
-    { checkoutDirectory: undefined }
-  ])('fails first on a page that prints a path of the checkout: $checkoutDirectory', async ({ checkoutDirectory }) => {
+    { checkoutDirectory: CHECKOUT_DIRECTORY, printedRoot: CHECKOUT_DIRECTORY },
+    { checkoutDirectory: `${CHECKOUT_DIRECTORY}/`, printedRoot: CHECKOUT_DIRECTORY },
+    { checkoutDirectory: '.', printedRoot: process.cwd() },
+    { checkoutDirectory: undefined, printedRoot: process.cwd() }
+  ])('fails first on a page that prints a path of the checkout: $checkoutDirectory', async ({ checkoutDirectory, printedRoot }) => {
     const fetchMock = stubFetch(new Map());
-    const root = createSite({ 'index.html': `<code>import("${checkoutDirectory ?? process.cwd()}/src/events").Events</code>` });
+    const root = createSite({ 'index.html': `<code>import("${printedRoot}/src/events").Events</code>` });
 
     await expect(assertDocsLinksResolve({ checkoutDirectory, outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).rejects.toThrow('path(s) of the checkout');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('accepts a relative import in a code sample when the checkout directory is relative', async () => {
+    const root = createSite({ 'index.html': '<code>import { b } from "./b.ts";</code>' });
+
+    await expect(assertDocsLinksResolve({ checkoutDirectory: '.', outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).resolves.toBeUndefined();
   });
 
   it('aborts an external request that takes too long', async () => {

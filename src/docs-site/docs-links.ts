@@ -53,7 +53,8 @@ import {
  */
 export interface AssertDocsLinksResolveParams {
   /**
-   * The root folder of the checkout the site was built from. No page may print a path inside it.
+   * The root folder of the checkout the site was built from. No page may print a path inside it. A relative path is
+   * resolved against `process.cwd()`.
    *
    * @default `process.cwd()`
    */
@@ -108,7 +109,8 @@ export async function assertDocsLinksResolve(options: AssertDocsLinksResolvePara
     );
   }
 
-  const checkoutPaths = collectCheckoutPaths(pages, options.checkoutDirectory ?? process.cwd());
+  // The check needs an absolute path with no trailing separator, and the caller may pass neither.
+  const checkoutPaths = collectCheckoutPaths(pages, resolve(options.checkoutDirectory ?? process.cwd()));
   if (checkoutPaths.length > 0) {
     throw new Error(
       `Detected ${String(checkoutPaths.length)} path(s) of the checkout the site was built from:\n${formatCheckoutPaths(checkoutPaths)}`
