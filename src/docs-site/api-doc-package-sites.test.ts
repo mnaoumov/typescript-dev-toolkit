@@ -12,6 +12,7 @@ import {
   getPackageTypeUrl,
   registerPackageDeclaration
 } from './api-doc-package-sites.ts';
+import { simplifyType } from './api-doc-text-utils.ts';
 
 describe('api-doc package sites', () => {
   beforeEach(() => {
@@ -37,6 +38,12 @@ describe('api-doc package sites', () => {
 
   it('accepts a printed import path without an extension', () => {
     registerPackageDeclaration('RemoteApp', '/repo/node_modules/@mnaoumov/obsidian-lib/dist/lib/esm/app');
+
+    expect(getPackageTypeUrl('RemoteApp')).toBe('https://mnaoumov.dev/obsidian-lib/api/app/RemoteApp/');
+  });
+
+  it('records the declaration of a printed import that carries an attribute object', () => {
+    simplifyType('import("/repo/node_modules/@mnaoumov/obsidian-lib/dist/lib/esm/app", { with: { "resolution-mode": "import" } }).RemoteApp');
 
     expect(getPackageTypeUrl('RemoteApp')).toBe('https://mnaoumov.dev/obsidian-lib/api/app/RemoteApp/');
   });

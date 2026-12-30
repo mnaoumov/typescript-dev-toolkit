@@ -123,8 +123,9 @@ export function escapeYaml(text: string): string {
 }
 
 const SIGNATURE_MAX_LENGTH = 160;
-const IMPORT_QUALIFIER_REG_EXP = /import\((?<Quote>["'])[^"']+\k<Quote>\)\./g;
-const IMPORT_TYPE_REG_EXP = /import\((?<Quote>["'])(?<Path>[^"']+)\k<Quote>\)\.(?<Name>[A-Za-z_$][\w$]*)/g;
+// An attribute object can follow the path: ts-morph 29 prints `import("…", { with: { "resolution-mode": "import" } }).`.
+const IMPORT_QUALIFIER_REG_EXP = /import\((?<Quote>["'])[^"']+\k<Quote>(?:,\s*\{[^()]*\})?\)\./g;
+const IMPORT_TYPE_REG_EXP = /import\((?<Quote>["'])(?<Path>[^"']+)\k<Quote>(?:,\s*\{[^()]*\})?\)\.(?<Name>[A-Za-z_$][\w$]*)/g;
 
 /**
  * Escape MDX-unsafe characters (`<`, `{`, `}`) in prose text, while leaving inline code spans

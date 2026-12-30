@@ -71,7 +71,11 @@ describe('docs-site commands', () => {
       outputDirectory: resolved.ogOutputDirectory
     });
     expect(execFromRoot).toHaveBeenCalledWith(['astro', 'build'], { cwd: resolved.rootDirectory });
-    expect(assertDocsLinksResolve).toHaveBeenCalledWith({ outputDirectory: resolved.distDirectory, siteBaseUrl: 'https://mnaoumov.dev/typescript-dev-toolkit/' });
+    expect(assertDocsLinksResolve).toHaveBeenCalledWith({
+      checkoutDirectory: resolved.rootDirectory,
+      outputDirectory: resolved.distDirectory,
+      siteBaseUrl: 'https://mnaoumov.dev/typescript-dev-toolkit/'
+    });
     expect(syncRepoHomepage).not.toHaveBeenCalled();
   });
 

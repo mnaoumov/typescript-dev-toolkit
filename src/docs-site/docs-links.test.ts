@@ -14,6 +14,7 @@ import {
   dirname,
   join
 } from 'node:path';
+import process from 'node:process';
 import {
   afterEach,
   beforeEach,
@@ -148,6 +149,17 @@ describe('assertDocsLinksResolve', () => {
     const root = createSite({ 'index.html': '<blockquote><p>[!NOTE] text</p></blockquote>' });
 
     await expect(assertDocsLinksResolve({ outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).rejects.toThrow('rendered as a plain blockquote');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { checkoutDirectory: '/home/runner/work/lib/lib' },
+    { checkoutDirectory: undefined }
+  ])('fails first on a page that prints a path of the checkout: $checkoutDirectory', async ({ checkoutDirectory }) => {
+    const fetchMock = stubFetch(new Map());
+    const root = createSite({ 'index.html': `<code>import("${checkoutDirectory ?? process.cwd()}/src/events").Events</code>` });
+
+    await expect(assertDocsLinksResolve({ checkoutDirectory, outputDirectory: root, siteBaseUrl: SITE_BASE_URL })).rejects.toThrow('path(s) of the checkout');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
