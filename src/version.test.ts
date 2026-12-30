@@ -2109,7 +2109,7 @@ describe('updateVersion', () => {
     mockCreateInterface.mockReturnValue({
       question: vi.fn().mockResolvedValue(undefined)
     });
-    mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command: string | string[]) => {
+    mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command) => {
       const commandString = Array.isArray(command) ? command.join(' ') : command;
       if (commandString.startsWith('git tag')) {
         return Promise.resolve('1.0.1');
@@ -2492,7 +2492,7 @@ describe('updateVersion', () => {
           ? Promise.reject(new Error('push refused'))
           : fullImplementation(command)
       );
-      const error = await updateVersion('patch').catch((error_: unknown) => error_);
+      const error = await updateVersion('patch').catch((error_) => error_);
       expect(error).toBeInstanceOf(Error);
       const { message } = error as Error;
       expect(message).toContain('push refused\n\nThe release of 1.0.1 stopped while pushing the tag 1.0.1.');
@@ -2757,7 +2757,7 @@ describe('updateVersion', () => {
 
     it('should refuse without a stop report when the release cannot be resumed from here', async () => {
       setupResumeMocks({ tagSha: '' });
-      const error = await updateVersion('1.0.1', { shouldResume: true }).catch((error_: unknown) => error_);
+      const error = await updateVersion('1.0.1', { shouldResume: true }).catch((error_) => error_);
       expect((error as Error).message).toContain('there is no local tag 1.0.1');
       expect((error as Error).message).not.toContain('--resume');
     });
@@ -2982,7 +2982,7 @@ describe('updateVersion', () => {
   it('should settle the changelog before any file is written, and write it only after the version bump', async () => {
     setupFullMocks();
     const steps: string[] = [];
-    mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command: string | string[]) => {
+    mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command) => {
       const commandString = Array.isArray(command) ? command.join(' ') : command;
       if (commandString.startsWith('code -w')) {
         steps.push('review');
@@ -3037,7 +3037,7 @@ describe('updateVersion', () => {
       // real command produces and the one the parser has to survive.
       const log = `${commits.map((message, index) => `${String(index + 1).repeat(40)}\n${message}\n`).join('\0')}\0`;
 
-      mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command: string | string[]) => {
+      mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command) => {
         const commandString = Array.isArray(command) ? command.join(' ') : command;
         if (commandString.startsWith('git rev-parse')) {
           return Promise.resolve(`refs/tags/${LAST_TAG}`);
@@ -3146,7 +3146,7 @@ describe('updateVersion', () => {
 
     it('should not derive a floor when no previous release tag resolves', async () => {
       setupBumpFloorMocks(['feat!: a breaking capability']);
-      mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command: string | string[]) => {
+      mockExecFromRoot.mockImplementation(withReleaseCommitLanding((command) => {
         const commandString = Array.isArray(command) ? command.join(' ') : command;
         if (commandString.startsWith('git tag')) {
           return Promise.resolve(LAST_TAG);

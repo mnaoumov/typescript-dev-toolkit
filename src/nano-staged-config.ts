@@ -122,7 +122,7 @@ const WRITER_TASKS: Readonly<Record<string, readonly string[]>> = toWriterTasks(
  * {@link getNanoStagedConfig} as `additionalWriterTasks` rather than spreading this object and adding a key,
  * which would reintroduce the overlap for that key's files.
  */
-export const obsidianDevUtilsConfig: NanoStagedConfig = partitionSpellcheck(WRITER_TASKS, true);
+export const obsidianDevUtilsConfig = partitionSpellcheck(WRITER_TASKS, true);
 
 const NANO_STAGED_ENV_VARIABLE = 'NANO_STAGED';
 

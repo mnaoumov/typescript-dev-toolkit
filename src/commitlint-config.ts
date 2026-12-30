@@ -77,6 +77,6 @@ export const commitlintConfig: UserConfig = {
  *
  * @deprecated Use {@link commitlintConfig}. This alias is removed in the next major.
  */
-export const obsidianDevUtilsConfig: UserConfig = commitlintConfig;
+export const obsidianDevUtilsConfig = commitlintConfig;
 
 /* v8 ignore stop */

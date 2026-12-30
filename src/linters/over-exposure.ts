@@ -1182,7 +1182,7 @@ function findNodeAtPosition(node: Node, position: number): Node | null {
   if (position < node.getStart() || position >= node.getEnd()) {
     return null;
   }
-  let result: Node = node;
+  let result = node;
   node.forEachChild((child) => {
     const found = findNodeAtPosition(child, position);
     if (found) {
@@ -1246,7 +1246,7 @@ function getCurrentMemberExposure(modifierKinds: ReadonlySet<SyntaxKind>): Membe
 }
 
 function getEnclosingClass(node: Node): ClassLikeDeclaration | null {
-  let current: Node = node;
+  let current = node;
   while (!isSourceFile(current)) {
     if (isClassLike(current)) {
       return current;

@@ -113,7 +113,7 @@ export function createSveltePreprocessor(): SveltePreprocessorGroup {
 
   // A failed load is forgotten, so a block after the project installs the package tries again.
   async function getFallbackPreprocessorGroup(): Promise<FallbackPreprocessorGroup> {
-    fallbackPromise ??= loadFallbackPreprocessorGroup().catch((error: unknown) => {
+    fallbackPromise ??= loadFallbackPreprocessorGroup().catch((error) => {
       fallbackPromise = undefined;
       throw error;
     });

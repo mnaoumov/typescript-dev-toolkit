@@ -161,7 +161,7 @@ describe('preprocessPlugin', () => {
   });
 
   function getBanner(isEsm: boolean): string {
-    const plugin: Plugin = preprocessPlugin({ isEsm });
+    const plugin = preprocessPlugin({ isEsm });
     const build = makeBuildStub();
     expect(plugin.setup(build)).toBeUndefined();
     return build.initialOptions.banner?.['js'] ?? '';
@@ -219,7 +219,7 @@ describe('preprocessPlugin', () => {
   });
 
   it('appends the banner instead of replacing an existing one', () => {
-    const plugin: Plugin = preprocessPlugin({ isEsm: true });
+    const plugin = preprocessPlugin({ isEsm: true });
     const build = makeBuildStub('// existing');
 
     expect(plugin.setup(build)).toBeUndefined();

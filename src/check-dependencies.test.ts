@@ -558,7 +558,7 @@ describe('assertCleanDependencies', () => {
 
   it('should report every kind of problem in one error', async () => {
     answer({ audit: { '.': AUDIT_UNREACHABLE, 'nested': AUDIT_WITH_FINDINGS }, dryRun: { '.': result(DRY_RUN_WITH_WARNINGS) } });
-    const error = await assertCleanDependencies({ today: TODAY }).catch((error_: unknown) => error_);
+    const error = await assertCleanDependencies({ today: TODAY }).catch((error_) => error_);
     expect(String(error)).toContain('npm audit found 4 advisory finding(s)');
     expect(String(error)).toContain('npm warns 1 time(s) during install');
     expect(String(error)).toContain('Could not check the advisories');

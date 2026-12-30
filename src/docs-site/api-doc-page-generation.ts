@@ -195,7 +195,7 @@ export async function generateMemberPages(name: string, info: TypeInfo, allTypes
     await ensureDirectory(filePath);
 
     const propertyTitle = `${name}.${property.name}`;
-    const lines: string[] = renderFrontMatter({
+    const lines = renderFrontMatter({
       description: property.description,
       sidebarLabel: propertyTitle,
       signature: `${property.signature}: ${property.type}`,
@@ -241,7 +241,7 @@ export async function generateMemberPages(name: string, info: TypeInfo, allTypes
     // A group is created by its first overload.
     const firstOverload = ensureNonNullable(overloads[0]);
 
-    const lines: string[] = renderFrontMatter({
+    const lines = renderFrontMatter({
       description: firstOverload.description,
       sidebarLabel: `${name}.${overloadKey}`,
       signature: `${firstOverload.signature}: ${firstOverload.returnType}`,
@@ -294,7 +294,7 @@ export async function generateNamespaceIndexPages(
     // The module's `@file` text doubles as its description.
     // Without it the module card was title-only while every member card under it carried one.
     const overview = moduleOverviews.get(namespace);
-    const lines: string[] = renderFrontMatter({
+    const lines = renderFrontMatter({
       description: overview,
       sidebarLabel: namespace,
       slug: `api/${nsDirectory}`,
@@ -319,7 +319,7 @@ export async function generateNamespaceIndexPages(
   // Root API index page listing every module.
   const sortedNamespaces = [...namespaces.keys()].sort((a, b) => a.localeCompare(b));
   const apiIndexIntro = getApiIndexIntro(sortedNamespaces);
-  const rootLines: string[] = renderFrontMatter({
+  const rootLines = renderFrontMatter({
     description: apiIndexIntro,
     sidebarLabel: 'Overview',
     slug: 'api',

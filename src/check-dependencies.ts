@@ -624,7 +624,7 @@ export function parseDependencyCheckExceptions(content: string, path: string): D
     throw new TypeError(`${path} must hold a JSON array of { "advisory" or "warning", "reason", "expires" } objects.`);
   }
 
-  return json.map((entry: unknown, index) => {
+  return json.map((entry, index) => {
     const record = (typeof entry === 'object' && entry !== null ? entry : {}) as Partial<Record<'advisory' | 'warning' | keyof DependencyCheckExceptionBase, unknown>>;
     const { advisory, expires, reason, warning } = record;
     const isAdvisory = typeof advisory === 'string' && advisory.trim() !== '';
