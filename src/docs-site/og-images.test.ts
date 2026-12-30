@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -28,7 +29,7 @@ const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 4"><rect
 
 interface Manifest {
   readonly cards: object;
-  readonly logoHash: string;
+  readonly rendererHash: string;
 }
 
 const roots: string[] = [];
@@ -87,7 +88,7 @@ describe('generateOgImages', () => {
     expect(existsSync(join(options.outputDirectory, 'untitled.png'))).toBe(false);
     const manifest = JSON.parse(readFileSync(join(options.outputDirectory, '.cache-manifest.json'), 'utf-8')) as Manifest;
     expect(Object.keys(manifest.cards).sort()).toEqual(['api/x/Alpha', 'guides/intro', 'index']);
-    expect(manifest.logoHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(manifest.rendererHash).toMatch(/^[0-9a-f]{64}$/);
 
     const modified = statSync(join(options.outputDirectory, 'index.png')).mtimeMs;
     await generateOgImages(options);
@@ -123,9 +124,65 @@ describe('generateOgImages', () => {
     expect(console.warn).toHaveBeenCalledWith('OG images: 1 changed / 1 total');
   }, 60_000);
 
+  it('re-renders every card when the brand text changes', async () => {
+    const root = createRoot({ 'content/a.md': '---\ntitle: A\n---\n', 'favicon.svg': FAVICON });
+    const options = getOptions(root);
+    await generateOgImages(options);
+
+    vi.mocked(console.warn).mockClear();
+    await generateOgImages({ ...options, brandText: 'renamed' });
+
+    expect(console.warn).toHaveBeenCalledWith('OG images: 1 changed / 1 total');
+  }, 60_000);
+
+  it('re-renders every card when a font changes', async () => {
+    const root = createRoot({ 'content/a.md': '---\ntitle: A\n---\n', 'favicon.svg': FAVICON });
+    const options = getOptions(root);
+    await generateOgImages(options);
+
+    const fontsDirectory = join(root, 'fonts');
+    mkdirSync(fontsDirectory);
+    const regularFontPath = join(FONTS_DIRECTORY, 'inter-latin-400-normal.ttf');
+    copyFileSync(regularFontPath, join(fontsDirectory, 'inter-latin-400-normal.ttf'));
+    copyFileSync(regularFontPath, join(fontsDirectory, 'inter-latin-700-normal.ttf'));
+    vi.mocked(console.warn).mockClear();
+    await generateOgImages({ ...options, fontsDirectory });
+
+    expect(console.warn).toHaveBeenCalledWith('OG images: 1 changed / 1 total');
+  }, 60_000);
+
+  it.each<[string, (card: Buffer) => Buffer | null]>([
+    ['missing', (): null => null],
+    ['empty', (): Buffer => Buffer.alloc(0)],
+    ['filled with NUL bytes', (card): Buffer => Buffer.alloc(card.length)],
+    ['cut short', (card): Buffer => card.subarray(0, -1)]
+  ])('re-renders only a card whose file is %s', async (_name, damage) => {
+    const root = createRoot({
+      'content/a.md': '---\ntitle: A\n---\n',
+      'content/b.md': '---\ntitle: B\n---\n',
+      'favicon.svg': FAVICON
+    });
+    const options = getOptions(root);
+    await generateOgImages(options);
+
+    const cardPath = join(options.outputDirectory, 'a.png');
+    const card = readFileSync(cardPath);
+    const damagedCard = damage(card);
+    if (damagedCard) {
+      writeFileSync(cardPath, damagedCard);
+    } else {
+      rmSync(cardPath);
+    }
+    vi.mocked(console.warn).mockClear();
+    await generateOgImages(options);
+
+    expect(console.warn).toHaveBeenCalledWith('OG images: 1 changed / 2 total');
+    expect(readFileSync(cardPath).equals(card)).toBe(true);
+  }, 60_000);
+
   it.each([
-    ['a flat manifest from before the logo was tracked', { index: 'stale' }],
-    ['a manifest without cards', { logoHash: 'stale' }]
+    ['a manifest without a renderer hash', { cards: { index: 'stale' } }],
+    ['a manifest without cards', { rendererHash: 'stale' }]
   ])('re-renders every card from %s', async (_name, manifest) => {
     const root = createRoot({
       'content/index.md': '---\ntitle: Home\n---\n',

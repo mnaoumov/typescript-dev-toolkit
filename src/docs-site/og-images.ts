@@ -6,7 +6,6 @@
 
 import type { Font } from 'satori';
 
-import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import {
   mkdir,
@@ -23,6 +22,7 @@ import { getBulkConcurrency } from '../bulk-concurrency.ts';
 import { getOgImagePageSlug } from './og-image-page.ts';
 import {
   computeOgHash,
+  computeOgRendererHash,
   loadFonts,
   loadLogoDataUri,
   renderOgImage
@@ -62,8 +62,9 @@ export interface GenerateOgImagesParams {
 interface CacheManifest {
   // Each page's content hash, by slug.
   readonly cards: CardHashes;
-  // The hash of the logo every card carries. The page hashes cannot see it, so a different logo drops them all.
-  readonly logoHash: string;
+  // The hash of what every card shares: the fonts, the logo, the brand text and the renderer. The page hashes cannot
+  // see it, so a different one drops them all.
+  readonly rendererHash: string;
 }
 
 type CardHashes = Partial<Record<string, string>>;
@@ -86,6 +87,9 @@ interface PageEntry {
 const CONCURRENCY = 10;
 const PROGRESS_LOG_INTERVAL = 100;
 const MANIFEST_INDENT = 2;
+const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
+// The chunk that ends every PNG: a zero length, the type and its fixed checksum.
+const PNG_END = Buffer.from('0000000049454e44ae426082', 'hex');
 
 // Frontmatter is parsed here rather than with `gray-matter`. Its `lib/engines.js` binds js-yaml's
 // `safeLoad`/`safeDump` at MODULE-LOAD time, and both were removed in js-yaml v4 — so merely
@@ -97,7 +101,8 @@ const FRONT_MATTER_REG_EXP = /^---\r?\n(?<FrontMatter>[\s\S]*?)\r?\n---(?:\r?\n|
  * Generates the Open Graph cards.
  *
  * A card is re-rendered only when its title, description, signature or badge changed, tracked by a hash manifest
- * beside the cards. A different logo file re-renders every card. Missing content or fonts skip the step with a warning rather than failing the build.
+ * beside the cards, or when its file is missing, empty or cut short. A different logo, font, brand text or renderer
+ * re-renders every card. Missing content or fonts skip the step with a warning rather than failing the build.
  *
  * @param options - The options.
  */
@@ -121,10 +126,17 @@ export async function generateOgImages(options: GenerateOgImagesParams): Promise
   await walkDirectory(contentDocsDirectory, contentDocsDirectory, pages);
   console.warn(`OG images: found ${String(pages.length)} pages`);
 
-  const logoHash = await computeLogoHash(faviconPath);
+  // Rasterize the site logo once (shared across every card); degrade gracefully if absent.
+  const logoDataUri = await loadLogoDataUri(faviconPath);
+  const rendererHash = await computeOgRendererHash({ brandText, fonts, logoDataUri });
   const manifest = await loadCacheManifest(manifestPath);
-  const cards = manifest?.logoHash === logoHash ? { ...manifest.cards } : {};
-  const changedPages = pages.filter((page) => cards[page.slug] !== page.hash);
+  const cards = manifest?.rendererHash === rendererHash ? { ...manifest.cards } : {};
+  const changedPages: PageEntry[] = [];
+  for (const page of pages) {
+    if (cards[page.slug] !== page.hash || !await isCompletePng(getCardPath(outputDirectory, page))) {
+      changedPages.push(page);
+    }
+  }
   console.warn(`OG images: ${String(changedPages.length)} changed / ${String(pages.length)} total`);
 
   if (changedPages.length === 0) {
@@ -132,22 +144,16 @@ export async function generateOgImages(options: GenerateOgImagesParams): Promise
     return;
   }
 
-  // Rasterize the site logo once (shared across every card); degrade gracefully if absent.
-  const logoDataUri = await loadLogoDataUri(faviconPath);
   if (!logoDataUri) {
     console.warn(`OG images: favicon not found (${faviconPath}); rendering cards without a logo.`);
   }
 
   await generateImagesWithPool({ brandText, cards, changedPages, fonts, logoDataUri, outputDirectory });
 
-  const newManifest: CacheManifest = { cards, logoHash };
+  const newManifest: CacheManifest = { cards, rendererHash };
   await mkdir(dirname(manifestPath), { recursive: true });
   await writeFile(manifestPath, JSON.stringify(newManifest, null, MANIFEST_INDENT));
   console.warn(`OG images: done. Generated ${String(changedPages.length)} images.`);
-}
-
-async function computeLogoHash(faviconPath: string): Promise<string> {
-  return existsSync(faviconPath) ? createHash('sha256').update(await readFile(faviconPath)).digest('hex') : '';
 }
 
 async function generateImagesWithPool(options: GenerateImagesWithPoolOptions): Promise<void> {
@@ -157,7 +163,7 @@ async function generateImagesWithPool(options: GenerateImagesWithPoolOptions): P
 
   async function processNext(): Promise<void> {
     for (let page = changedPages[index++]; page !== undefined; page = changedPages[index++]) {
-      const outputPath = `${outputDirectory}/${page.slug}.png`;
+      const outputPath = getCardPath(outputDirectory, page);
       await mkdir(dirname(outputPath), { recursive: true });
       await writeFile(outputPath, await renderOgImage(page.params, { brandText, fonts, logoDataUri }));
       cards[page.slug] = page.hash;
@@ -173,15 +179,27 @@ async function generateImagesWithPool(options: GenerateImagesWithPoolOptions): P
   }));
 }
 
+function getCardPath(outputDirectory: string, page: PageEntry): string {
+  return `${outputDirectory}/${page.slug}.png`;
+}
+
+// A write that was cut off, or a disk fault, leaves a file that is there but is no card.
+async function isCompletePng(path: string): Promise<boolean> {
+  if (!existsSync(path)) {
+    return false;
+  }
+  const content = await readFile(path);
+  return content.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE) && content.subarray(-PNG_END.length).equals(PNG_END);
+}
+
 async function loadCacheManifest(manifestPath: string): Promise<CacheManifest | null> {
   if (!existsSync(manifestPath)) {
     return null;
   }
-  // A manifest written before the logo was tracked is a flat slug-to-hash map: it has no `logoHash`, so every card
-  // re-renders once.
+  // A manifest of another shape, such as one an older version wrote, re-renders every card once.
   const manifest = JSON.parse(await readFile(manifestPath, 'utf-8')) as Partial<CacheManifest>;
-  return typeof manifest.logoHash === 'string' && typeof manifest.cards === 'object'
-    ? { cards: manifest.cards, logoHash: manifest.logoHash }
+  return typeof manifest.rendererHash === 'string' && typeof manifest.cards === 'object'
+    ? { cards: manifest.cards, rendererHash: manifest.rendererHash }
     : null;
 }
 

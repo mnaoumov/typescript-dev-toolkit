@@ -45,6 +45,13 @@ const SIGNATURE_MAX_LINES = 2;
 // Site logo (favicon), rasterized once and embedded as a data URI.
 const LOGO_DISPLAY_SIZE = 76;
 const LOGO_RASTER_SIZE = 152;
+const SAMPLE_SENTENCE = 'The quick brown fox jumps over the lazy dog, 0123456789. ';
+const SAMPLE_SENTENCE_COUNT = 20;
+
+/**
+ * Params for {@link computeOgRendererHash}: what {@link renderOgImage} draws every card with.
+ */
+export type ComputeOgRendererHashParams = RenderOgImageOptions;
 
 /**
  * What one Open Graph card shows: a title, and optionally a description, a code signature and a badge.
@@ -55,6 +62,15 @@ export interface OgCardContent {
   readonly signature?: string | undefined;
   readonly title: string;
 }
+
+// A card with every part, the description and the signature too long to fit, so a change of any part's layout changes
+// its pixels.
+const SAMPLE_CARD: OgCardContent = {
+  badge: 'Function',
+  description: SAMPLE_SENTENCE.repeat(SAMPLE_SENTENCE_COUNT),
+  signature: SAMPLE_SENTENCE.repeat(SAMPLE_SENTENCE_COUNT),
+  title: SAMPLE_SENTENCE
+};
 
 /**
  * The per-site part of every card: the fonts, the logo and the brand text in the footer.
@@ -91,6 +107,26 @@ export function computeOgHash(params: OgCardContent): string {
   });
   const HASH_LENGTH = 16;
   return createHash('sha256').update(input).digest('hex').slice(0, HASH_LENGTH);
+}
+
+/**
+ * Hashes everything a card depends on besides its own content: the fonts, the logo, the brand text and the renderer.
+ *
+ * The renderer is hashed by the pixels of a sample card, so a change of the template, satori or resvg is seen without a
+ * version to keep up to date.
+ *
+ * @param params - The fonts, logo and brand text every card shares.
+ * @returns A 64-character hex digest.
+ */
+export async function computeOgRendererHash(params: ComputeOgRendererHashParams): Promise<string> {
+  const hash = createHash('sha256');
+  // The inputs are hashed too, because the sample card does not show every glyph of a font.
+  hash.update(JSON.stringify({ brandText: params.brandText, logoDataUri: params.logoDataUri }));
+  for (const font of params.fonts) {
+    hash.update(new Uint8Array(font.data));
+  }
+  hash.update(await renderOgImage(SAMPLE_CARD, params));
+  return hash.digest('hex');
 }
 
 /**
