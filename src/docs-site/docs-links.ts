@@ -9,7 +9,8 @@
  * (see {@link ../link-check-skip.ts}); each skipped link prints a warning.
  *
  * It also fails on a GitHub alert that reached a page as a plain blockquote (see {@link ./unrendered-alerts.ts}),
- * since nothing else notices when the conversion stops.
+ * since nothing else notices when the conversion stops, and on a page that prints a path of the checkout it was built
+ * from (see {@link ./checkout-paths.ts}).
  */
 
 import {
@@ -17,6 +18,7 @@ import {
   readFile
 } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import process from 'node:process';
 
 import type {
   DocumentationPage,
@@ -26,6 +28,10 @@ import type {
 
 import { getBulkConcurrency } from '../bulk-concurrency.ts';
 import { readLinkCheckSkipEntries } from '../link-check-skip.ts';
+import {
+  collectCheckoutPaths,
+  formatCheckoutPaths
+} from './checkout-paths.ts';
 import {
   applyLinkCheckSkip,
   collectBrokenExternalLinks,
@@ -46,6 +52,13 @@ import {
  * Options for {@link assertDocsLinksResolve}.
  */
 export interface AssertDocsLinksResolveParams {
+  /**
+   * The root folder of the checkout the site was built from. No page may print a path inside it.
+   *
+   * @default `process.cwd()`
+   */
+  readonly checkoutDirectory?: string | undefined;
+
   /**
    * The build output folder, normally `<docs>/dist`.
    */
@@ -76,21 +89,29 @@ interface CreateFileSystemParams {
 }
 
 /**
- * Checks every link of the built site, and that every GitHub alert rendered as an aside.
+ * Checks every link of the built site, that every GitHub alert rendered as an aside, and that no page prints a path of
+ * the checkout.
  *
  * @param options - The options.
- * @throws If an alert rendered as a plain blockquote, or a link does not resolve.
+ * @throws If an alert rendered as a plain blockquote, a page prints a path of the checkout, or a link does not resolve.
  */
 export async function assertDocsLinksResolve(options: AssertDocsLinksResolveParams): Promise<void> {
   const outputDirectory = resolve(options.outputDirectory).replaceAll('\\', '/');
   const allFiles = await getAllFiles(outputDirectory);
   const pages = await readPages(outputDirectory, allFiles);
 
-  // Offline and instant, so it runs before the network half and fails first.
+  // These two are offline and quick, so they run before the network half and fail first.
   const unrenderedAlerts = collectUnrenderedAlerts(pages);
   if (unrenderedAlerts.length > 0) {
     throw new Error(
       `Detected ${String(unrenderedAlerts.length)} GitHub alert(s) rendered as a plain blockquote instead of an aside:\n${formatUnrenderedAlerts(unrenderedAlerts)}`
+    );
+  }
+
+  const checkoutPaths = collectCheckoutPaths(pages, options.checkoutDirectory ?? process.cwd());
+  if (checkoutPaths.length > 0) {
+    throw new Error(
+      `Detected ${String(checkoutPaths.length)} path(s) of the checkout the site was built from:\n${formatCheckoutPaths(checkoutPaths)}`
     );
   }
 

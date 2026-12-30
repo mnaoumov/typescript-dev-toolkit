@@ -109,6 +109,8 @@ describe('api-doc text utilities', () => {
 
   it('normalizes type and description text for generated pages', () => {
     expect(simplifyType('import("pkg").App | import(\'node:fs\').Stats')).toBe('App | Stats');
+    expect(simplifyType('import("/repo/src/async-events", { with: { "resolution-mode": "import" } }).CallbackArguments<import("pkg").App>'))
+      .toBe('CallbackArguments<App>');
     const REPEATED_WORD_COUNT = 40;
     const MAX_SIGNATURE_LENGTH = 160;
     expect(truncateSignature(`  ${'alpha '.repeat(REPEATED_WORD_COUNT)}  `)).toHaveLength(MAX_SIGNATURE_LENGTH);

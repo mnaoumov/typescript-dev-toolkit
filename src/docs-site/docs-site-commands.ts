@@ -42,7 +42,11 @@ export async function buildDocsSite(config: DocsSiteConfig): Promise<void> {
     outputDirectory: resolved.ogOutputDirectory
   });
   await execFromRoot(['astro', 'build'], { cwd: resolved.rootDirectory });
-  await assertDocsLinksResolve({ outputDirectory: resolved.distDirectory, siteBaseUrl: resolved.siteBaseUrl });
+  await assertDocsLinksResolve({
+    checkoutDirectory: resolved.rootDirectory,
+    outputDirectory: resolved.distDirectory,
+    siteBaseUrl: resolved.siteBaseUrl
+  });
   if (resolved.repoHomepage !== 'off') {
     await syncRepoHomepage({ homepageUrl: resolved.siteBaseUrl, mode: resolved.repoHomepage, owner: resolved.owner, repo: resolved.repo });
   }
