@@ -9,10 +9,7 @@ import {
   vi
 } from 'vitest';
 
-import type {
-  CheckProjectTypesParams,
-  ParsedTsConfig
-} from './check-project-types.ts';
+import type { CheckProjectTypesParams } from './check-project-types.ts';
 import type { ResolveToolCommandParams } from './package-manager.ts';
 import type { ResolvePathFromRootSafeParams } from './root.ts';
 
@@ -32,10 +29,10 @@ const {
   mockGetRootFolder,
   mockGlob,
   mockNpmRunOptional,
-  mockParseTsConfig,
   mockReaddirPosix,
   mockReadJson,
   mockReadPackageJson,
+  mockResolveNativeTscCommand,
   mockResolvePathFromRootSafe,
   mockResolveToolCommand,
   mockRm,
@@ -47,10 +44,10 @@ const {
   mockGetRootFolder: vi.fn<() => null | string>(),
   mockGlob: vi.fn(),
   mockNpmRunOptional: vi.fn(),
-  mockParseTsConfig: vi.fn<(tsConfigPath: string) => ParsedTsConfig>(),
   mockReaddirPosix: vi.fn(),
   mockReadJson: vi.fn(),
   mockReadPackageJson: vi.fn<() => Promise<PackageJson>>(),
+  mockResolveNativeTscCommand: vi.fn<() => string[]>(),
   mockResolvePathFromRootSafe: vi.fn<(params: ResolvePathFromRootSafeParams) => string>(),
   mockResolveToolCommand: vi.fn<(params: ResolveToolCommandParams) => string[]>(),
   mockRm: vi.fn(),
@@ -67,9 +64,12 @@ vi.mock('./package-manager.ts', () => ({
   resolveToolCommand: mockResolveToolCommand
 }));
 
+vi.mock('./native-typescript.ts', () => ({
+  resolveNativeTscCommand: mockResolveNativeTscCommand
+}));
+
 vi.mock('./check-project-types.ts', () => ({
   checkProjectTypes: mockCheckProjectTypes,
-  parseTsConfig: mockParseTsConfig,
   toCanonical: mockToCanonical
 }));
 
@@ -117,7 +117,7 @@ beforeEach(() => {
   mockResolveToolCommand.mockImplementation((params: ResolveToolCommandParams) => [params.tool]);
   mockGetRootFolder.mockReturnValue('/root');
   mockToCanonical.mockImplementation((fileName: string) => fileName.toLowerCase());
-  mockParseTsConfig.mockReturnValue({ fileNames: ['/root/src/a.ts'], options: {} });
+  mockResolveNativeTscCommand.mockReturnValue(['node', '/native/bin/tsc']);
   mockCheckProjectTypes.mockReturnValue(true);
   mockReadPackageJson.mockResolvedValue({ devDependencies: { 'svelte-check': '^4.0.0' } });
 });
@@ -146,19 +146,15 @@ describe('buildCompile', () => {
     await buildCompile();
     expect(mockNpmRunOptional).toHaveBeenCalledWith('build:compile:svelte');
     expect(mockNpmRunOptional).toHaveBeenCalledWith('build:compile:typescript');
-    expect(mockExecFromRoot).toHaveBeenCalledWith(['tsc', '--build', '--force']);
+    expect(mockExecFromRoot).toHaveBeenCalledWith(['node', '/native/bin/tsc', '--build', '--force']);
   });
 });
 
 describe('buildCompileTypeScript', () => {
   it('should run tsc --build --force and validate the project types', async () => {
     await buildCompileTypeScript();
-    expect(mockExecFromRoot).toHaveBeenCalledWith(['tsc', '--build', '--force']);
-    expect(mockParseTsConfig).toHaveBeenCalledWith('/root/tsconfig.json');
-    expect(mockCheckProjectTypes).toHaveBeenCalledWith(expect.objectContaining({
-      options: {},
-      rootNames: ['/root/src/a.ts']
-    }));
+    expect(mockExecFromRoot).toHaveBeenCalledWith(['node', '/native/bin/tsc', '--build', '--force']);
+    expect(mockCheckProjectTypes).toHaveBeenCalledWith(expect.objectContaining({ tsConfigPath: '/root/tsconfig.json' }));
   });
 
   it('should keep only project files outside node_modules when validating', async () => {

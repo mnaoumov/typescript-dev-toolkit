@@ -33,9 +33,16 @@
     },
     "typescript": {
       "section": "dependencies",
-      "why": "TypeScript 7 (tsgo) breaks this toolchain: @typescript-eslint's parser crashes on the native API, so type-aware ESLint cannot run on 7. @typescript-eslint peer-requires the range below, so 6.x is the last usable major. Propagates to the whole tree via overrides.typescript = $typescript.",
+      "why": "TypeScript 6 stays installed for everything that reads the compiler API: typescript-eslint (peer range below), typedoc (up to 6.0.x), svelte-check, ts-jest, and the modules of this package that import `typescript`. TypeScript 7.1 has an API again, but a new one (`typescript/sync`, `typescript/ast`), so that code is ported, not bumped. Type checking and declaration output already run on 7, through the @typescript/native dependency. Propagates to the whole tree via overrides.typescript = $typescript, which does not catch that alias.",
       "check": "node -e \"process.stdout.write(require('typescript-eslint/package.json').peerDependencies.typescript)\"",
-      "expect": ">=4.8.4 <6.1.0"
+      "expect": ">=4.8.4 <6.1.0",
+      "manualCheck": "typescript-eslint can use 7 already, but only through an experimental option and with 6 still installed; https://github.com/typescript-eslint/typescript-eslint/issues/13496 is the issue that drops 6, and https://github.com/TypeStrong/typedoc/issues/3163 is typedoc's port. When both are released, port this package's own imports of `typescript` and move to 7 alone."
+    },
+    "@typescript/native": {
+      "section": "dependencies",
+      "why": "TypeScript 7, which type-checks and emits declarations (src/native-typescript.ts). typescript-eslint declares @typescript/native as an optional peer with the range below, so a newer minor makes `npm ls` call the tree invalid and the next `npm install` fail with ERESOLVE. The tilde keeps it inside that range.",
+      "check": "node -e \"process.stdout.write(require('@typescript-eslint/eslint-plugin/package.json').peerDependencies['@typescript/native'])\"",
+      "expect": "npm:typescript@>=7.1.2 <7.2.0"
     },
     "css-what": {
       "section": "overrides",

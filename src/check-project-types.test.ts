@@ -1,17 +1,26 @@
 import type {
   CompilerOptions,
-  CreateProgramOptions,
   Diagnostic,
   FormatDiagnosticsHost,
   ParseConfigFileHost,
   ParsedCommandLine,
-  Program,
   SourceFile,
   System
 } from 'typescript';
 
 import { strictProxy } from '@mnaoumov/typescript-test-toolkit/strict-proxy';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  realpath,
+  rm,
+  writeFile
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
+import { stripVTControlCharacters } from 'node:util';
 import { DiagnosticCategory } from 'typescript';
 import {
   afterEach,
@@ -22,6 +31,8 @@ import {
   vi
 } from 'vitest';
 
+import type { CheckProjectTypesParams } from './check-project-types.ts';
+
 import {
   checkProjectTypes,
   parseTsConfig,
@@ -29,22 +40,16 @@ import {
 } from './check-project-types.ts';
 
 const {
-  mockCreateProgram,
   mockFormatDiagnostic,
   mockFormatDiagnostics,
-  mockFormatWithColor,
   mockGetParsedCommandLineOfConfigFile,
-  mockGetPreEmitDiagnostics,
   mockSys
 } = vi.hoisted(() => ({
-  mockCreateProgram: vi.fn<(options: CreateProgramOptions) => Program>(),
   mockFormatDiagnostic: vi.fn<(diagnostic: Diagnostic, host: FormatDiagnosticsHost) => string>(),
   mockFormatDiagnostics: vi.fn<(diagnostics: readonly Diagnostic[], host: FormatDiagnosticsHost) => string>(),
-  mockFormatWithColor: vi.fn<(diagnostics: readonly Diagnostic[], host: FormatDiagnosticsHost) => string>(),
   mockGetParsedCommandLineOfConfigFile: vi.fn<
     (configFileName: string, optionsToExtend: CompilerOptions | undefined, host: ParseConfigFileHost) => ParsedCommandLine | undefined
   >(),
-  mockGetPreEmitDiagnostics: vi.fn<(program: Program) => readonly Diagnostic[]>(),
   mockSys: {
     fileExists: vi.fn<(path: string) => boolean>(),
     getCurrentDirectory: vi.fn<() => string>(),
@@ -59,26 +64,18 @@ vi.mock('typescript', async (importOriginal) => {
   const actual = await importOriginal<typeof import('typescript')>();
   return {
     ...actual,
-    createProgram: mockCreateProgram,
     formatDiagnostic: mockFormatDiagnostic,
     formatDiagnostics: mockFormatDiagnostics,
-    formatDiagnosticsWithColorAndContext: mockFormatWithColor,
     getParsedCommandLineOfConfigFile: mockGetParsedCommandLineOfConfigFile,
-    getPreEmitDiagnostics: mockGetPreEmitDiagnostics,
     sys: mockSys
   };
 });
-
-const PROGRAM_STUB = strictProxy<Program>({});
 
 beforeEach(() => {
   vi.resetAllMocks();
   mockSys.useCaseSensitiveFileNames = true;
   mockSys.newLine = '\n';
   mockSys.getCurrentDirectory.mockReturnValue('/cwd');
-  mockCreateProgram.mockReturnValue(PROGRAM_STUB);
-  mockGetPreEmitDiagnostics.mockReturnValue([]);
-  mockFormatWithColor.mockReturnValue('formatted');
   mockFormatDiagnostic.mockReturnValue('formatted-diagnostic');
   mockFormatDiagnostics.mockReturnValue('formatted-diagnostics');
   vi.spyOn(process.stdout, 'write').mockReturnValue(true);
@@ -101,127 +98,117 @@ describe('toCanonical', () => {
 });
 
 describe('checkProjectTypes', () => {
-  it('should force skipLibCheck to false and return true when there are no diagnostics', () => {
-    const areProjectTypesValid = checkProjectTypes({
-      options: { skipLibCheck: true, strict: true },
-      rootNames: ['/root/a.ts'],
-      shouldKeepFile: () => true
-    });
+  let folder = '';
 
-    expect(areProjectTypesValid).toBe(true);
-    const createProgramOptions = mockCreateProgram.mock.calls[0]?.[0];
-    expect(createProgramOptions?.options.skipLibCheck).toBe(false);
-    expect(createProgramOptions?.options.strict).toBe(true);
-    expect(createProgramOptions?.rootNames).toEqual(['/root/a.ts']);
-    expect(mockFormatWithColor).not.toHaveBeenCalled();
-    expect(process.stdout.write).toHaveBeenCalledWith('Ignored 0 diagnostic(s) outside the validated set.\n');
+  beforeEach(async () => {
+    const temporaryFolder = await mkdtemp(join(await realpath(tmpdir()), 'check-project-types-'));
+    folder = temporaryFolder.replaceAll('\\', '/');
+    await mkdir(join(folder, 'node_modules/broken'), { recursive: true });
+    await writeFile(join(folder, 'node_modules/broken/package.json'), JSON.stringify({ name: 'broken', types: './index.d.ts', version: '1.0.0' }));
+    await writeFile(join(folder, 'main.ts'), 'import * as broken from \'broken\';\n\nexport const copy: unknown = broken;\n');
+    await writeTsConfig({});
   });
 
-  it('should report only kept diagnostics and return false when a kept diagnostic is an error', () => {
-    const keptError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/keep.ts' });
-    const droppedError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/drop.ts' });
-    const noFileWarning = createDiagnostic({ category: DiagnosticCategory.Warning });
-    mockGetPreEmitDiagnostics.mockReturnValue([keptError, droppedError, noFileWarning]);
-    mockFormatWithColor.mockImplementation((_diagnostics, host) => {
-      host.getCanonicalFileName('/root/keep.ts');
-      host.getCurrentDirectory();
-      host.getNewLine();
-      return 'formatted';
-    });
-
-    const areProjectTypesValid = checkProjectTypes({
-      options: {},
-      rootNames: ['/root/keep.ts'],
-      shouldKeepFile: (fileName) => fileName.includes('keep')
-    });
-
-    expect(areProjectTypesValid).toBe(false);
-    expect(mockFormatWithColor).toHaveBeenCalledWith([keptError, noFileWarning], expect.anything());
-    expect(process.stdout.write).toHaveBeenCalledWith('formatted');
-    expect(mockSys.getCurrentDirectory).toHaveBeenCalled();
+  afterEach(async () => {
+    await rm(folder, { force: true, recursive: true });
   });
 
-  it('should return true and still write output when all kept diagnostics are warnings', () => {
-    const keptWarning = createDiagnostic({ category: DiagnosticCategory.Warning, fileName: '/root/keep.ts' });
-    mockGetPreEmitDiagnostics.mockReturnValue([keptWarning]);
+  it('should ignore an error in a dependency but count it', async () => {
+    await writeDependency('export declare const value: Missing;\n');
 
-    const areProjectTypesValid = checkProjectTypes({
-      options: {},
-      rootNames: ['/root/keep.ts'],
-      shouldKeepFile: () => true
-    });
-
-    expect(areProjectTypesValid).toBe(true);
-    expect(process.stdout.write).toHaveBeenCalledWith('formatted');
+    expect(checkFolder()).toBe(true);
+    expect(getOutput()).toBe('Ignored 1 diagnostic(s) outside the validated set.\n');
   });
 
-  it('should drop diagnostics rejected by shouldKeepDiagnostic even when their file is kept', () => {
-    const keptError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/keep.ts' });
-    const interopError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/keep.ts' });
-    mockGetPreEmitDiagnostics.mockReturnValue([keptError, interopError]);
+  it('should print the ignored diagnostics when isVerbose is true', async () => {
+    await writeDependency('export declare const value: Missing;\n');
 
-    const areProjectTypesValid = checkProjectTypes({
-      options: {},
-      rootNames: ['/root/keep.ts'],
-      shouldKeepDiagnostic: (diagnostic) => diagnostic !== interopError,
-      shouldKeepFile: () => true
-    });
-
-    expect(areProjectTypesValid).toBe(false);
-    expect(mockFormatWithColor).toHaveBeenCalledWith([keptError], expect.anything());
-    expect(process.stdout.write).toHaveBeenCalledWith('Ignored 1 diagnostic(s) outside the validated set.\n');
+    expect(checkFolder({ isVerbose: true })).toBe(true);
+    expect(getOutput()).toMatch(/^Ignored 1 diagnostic\(s\) outside the validated set\.\nnode_modules\/broken\/index\.d\.ts:1:29 - error TS2304: /);
   });
 
-  it('should print the ignored diagnostics when isVerbose is true and some are ignored', () => {
-    const keptError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/keep.ts' });
-    const droppedError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/drop.ts' });
-    mockGetPreEmitDiagnostics.mockReturnValue([keptError, droppedError]);
-    mockFormatWithColor.mockReturnValueOnce('formatted-kept').mockReturnValueOnce('formatted-ignored');
+  it('should print only the count when isVerbose is true but nothing is ignored', async () => {
+    await writeDependency('export declare const value: string;\n');
 
-    const areProjectTypesValid = checkProjectTypes({
-      isVerbose: true,
-      options: {},
-      rootNames: ['/root/keep.ts'],
-      shouldKeepFile: (fileName) => fileName.includes('keep')
-    });
-
-    expect(areProjectTypesValid).toBe(false);
-    expect(mockFormatWithColor).toHaveBeenNthCalledWith(1, [keptError], expect.anything());
-    expect(mockFormatWithColor).toHaveBeenNthCalledWith(2, [droppedError], expect.anything());
-    expect(process.stdout.write).toHaveBeenCalledWith('Ignored 1 diagnostic(s) outside the validated set.\n');
-    expect(process.stdout.write).toHaveBeenCalledWith('formatted-ignored');
+    expect(checkFolder({ isVerbose: true })).toBe(true);
+    expect(getOutput()).toBe('Ignored 0 diagnostic(s) outside the validated set.\n');
   });
 
-  it('should not print ignored diagnostics when isVerbose is true but none are ignored', () => {
-    const keptError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/keep.ts' });
-    mockGetPreEmitDiagnostics.mockReturnValue([keptError]);
+  it('should report an error in an own declaration file, which skipLibCheck hides', async () => {
+    await writeDependency('export declare const value: string;\n');
+    await writeFile(join(folder, 'own.d.ts'), 'export declare const own: Missing;\n');
 
-    checkProjectTypes({
-      isVerbose: true,
-      options: {},
-      rootNames: ['/root/keep.ts'],
-      shouldKeepFile: () => true
-    });
-
-    expect(mockFormatWithColor).toHaveBeenCalledTimes(1);
-    expect(process.stdout.write).toHaveBeenCalledWith('Ignored 0 diagnostic(s) outside the validated set.\n');
+    expect(checkFolder()).toBe(false);
+    expect(getOutput()).toMatch(/^own\.d\.ts:1:27 - error TS2304: Cannot find name 'Missing'\./);
   });
 
-  it('should skip output and return true when every diagnostic is ignored', () => {
-    const droppedError = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/drop.ts' });
-    mockGetPreEmitDiagnostics.mockReturnValue([droppedError]);
+  it('should report an own type error although a dependency has a syntax error', async () => {
+    await writeDependency('export declare const = ;\n');
+    await writeFile(join(folder, 'own.d.ts'), 'export declare const own: Missing;\n');
 
-    const areProjectTypesValid = checkProjectTypes({
-      options: {},
-      rootNames: ['/root/keep.ts'],
-      shouldKeepFile: () => false
-    });
-
-    expect(areProjectTypesValid).toBe(true);
-    expect(mockFormatWithColor).not.toHaveBeenCalled();
-    expect(process.stdout.write).toHaveBeenCalledTimes(1);
-    expect(process.stdout.write).toHaveBeenCalledWith('Ignored 1 diagnostic(s) outside the validated set.\n');
+    expect(checkFolder()).toBe(false);
+    expect(getOutput()).toContain('own.d.ts:1:27 - error TS2304: ');
+    expect(getOutput()).toContain('Ignored 1 diagnostic(s) outside the validated set.\n');
   });
+
+  it('should accept a composite config that emits only declarations, and write no file', async () => {
+    await writeDependency('export declare const value: string;\n');
+    await writeTsConfig({ composite: true, emitDeclarationOnly: true });
+
+    expect(checkFolder()).toBe(true);
+    const files = await readdir(folder);
+    expect(new Set(files)).toEqual(new Set(['main.ts', 'node_modules', 'tsconfig.json']));
+  });
+
+  it('should report a declaration that cannot be emitted when the config emits declarations', async () => {
+    await writeDependency('export declare const value: string;\n');
+    await writeTsConfig({ declaration: true });
+    await writeFile(join(folder, 'main.ts'), 'export const Holder = class {\n  private secret = 1;\n};\n');
+
+    expect(checkFolder()).toBe(false);
+    expect(getOutput()).toContain('error TS4094: ');
+  });
+
+  it('should report an option the compiler no longer accepts', async () => {
+    await writeDependency('export declare const value: string;\n');
+    await writeTsConfig({ baseUrl: '.' });
+
+    expect(checkFolder()).toBe(false);
+    expect(getOutput()).toContain('error TS5102: ');
+  });
+
+  it('should report a config that includes no file', async () => {
+    await rm(join(folder, 'main.ts'));
+
+    expect(checkFolder()).toBe(false);
+    expect(getOutput()).toContain('error TS18003: ');
+  });
+
+  function checkFolder(params: Pick<CheckProjectTypesParams, 'isVerbose'> = {}): boolean {
+    return checkProjectTypes({
+      ...params,
+      shouldKeepFile: (fileName) => fileName.startsWith(`${folder}/`) && !fileName.includes('/node_modules/'),
+      tsConfigPath: join(folder, 'tsconfig.json')
+    });
+  }
+
+  function getOutput(): string {
+    return stripVTControlCharacters(vi.mocked(process.stdout.write).mock.calls.map(([text]) => String(text)).join(''));
+  }
+
+  async function writeDependency(content: string): Promise<void> {
+    await writeFile(join(folder, 'node_modules/broken/index.d.ts'), content);
+  }
+
+  async function writeTsConfig(compilerOptions: Record<string, unknown>): Promise<void> {
+    await writeFile(
+      join(folder, 'tsconfig.json'),
+      JSON.stringify({
+        compilerOptions: { module: 'nodenext', skipLibCheck: true, strict: true, types: [], ...compilerOptions },
+        include: ['*.ts']
+      })
+    );
+  }
 });
 
 describe('parseTsConfig', () => {
@@ -271,7 +258,12 @@ describe('parseTsConfig', () => {
 
   it('should throw when the parsed config contains errors', () => {
     const diagnostic = createDiagnostic({ category: DiagnosticCategory.Error, fileName: '/root/tsconfig.json' });
-    mockFormatDiagnostics.mockReturnValue('config-errors');
+    mockFormatDiagnostics.mockImplementation((_diagnostics, host) => {
+      expect(host.getCanonicalFileName('/root/A.ts')).toBe('/root/A.ts');
+      expect(host.getCurrentDirectory()).toBe('/cwd');
+      expect(host.getNewLine()).toBe('\n');
+      return 'config-errors';
+    });
     mockGetParsedCommandLineOfConfigFile.mockReturnValue(strictProxy<ParsedCommandLine>({
       errors: [diagnostic],
       fileNames: [],

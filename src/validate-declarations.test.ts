@@ -7,28 +7,22 @@ import {
   vi
 } from 'vitest';
 
-import type {
-  CheckProjectTypesParams,
-  ParsedTsConfig
-} from './check-project-types.ts';
+import type { CheckProjectTypesParams } from './check-project-types.ts';
 
 import { validateDeclarations } from './validate-declarations.ts';
 
 const {
   mockCheckProjectTypes,
   mockGetRootFolder,
-  mockParseTsConfig,
   mockToCanonical
 } = vi.hoisted(() => ({
   mockCheckProjectTypes: vi.fn<(params: CheckProjectTypesParams) => boolean>(),
   mockGetRootFolder: vi.fn<() => string>(),
-  mockParseTsConfig: vi.fn<(tsConfigPath: string) => ParsedTsConfig>(),
   mockToCanonical: vi.fn<(fileName: string) => string>()
 }));
 
 vi.mock('./check-project-types.ts', () => ({
   checkProjectTypes: mockCheckProjectTypes,
-  parseTsConfig: mockParseTsConfig,
   toCanonical: mockToCanonical
 }));
 
@@ -40,7 +34,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   mockGetRootFolder.mockReturnValue('/root');
   mockToCanonical.mockImplementation((fileName) => fileName);
-  mockParseTsConfig.mockReturnValue({ fileNames: ['/root/dist/lib/cjs/a.d.cts'], options: {} });
   mockCheckProjectTypes.mockReturnValue(true);
 });
 
@@ -59,8 +52,10 @@ describe('validateDeclarations', () => {
 
     expect(areDeclarationsValid).toBe(true);
     expect(mockCheckProjectTypes).toHaveBeenCalledTimes(2);
-    expect(mockParseTsConfig).toHaveBeenNthCalledWith(1, '/root/tsconfig.validate-declarations.json');
-    expect(mockParseTsConfig).toHaveBeenNthCalledWith(2, '/root/tsconfig.validate-declarations-cjs.json');
+    expect(mockCheckProjectTypes.mock.calls.map(([params]) => params.tsConfigPath)).toEqual([
+      '/root/tsconfig.validate-declarations.json',
+      '/root/tsconfig.validate-declarations-cjs.json'
+    ]);
   });
 
   it('should still check both configs and return false when the first config fails', () => {
@@ -88,12 +83,6 @@ describe('validateDeclarations', () => {
     validateDeclarations();
 
     expect(firstCallParams().isVerbose).toBe(false);
-  });
-
-  it('should not pass a shouldKeepDiagnostic predicate so every owned diagnostic is reported', () => {
-    validateDeclarations();
-
-    expect(firstCallParams().shouldKeepDiagnostic).toBeUndefined();
   });
 
   describe('shouldKeepFile', () => {
