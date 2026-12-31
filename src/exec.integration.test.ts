@@ -1,8 +1,10 @@
 import {
   mkdtempSync,
   rmdirSync,
+  rmSync,
   symlinkSync,
-  unlinkSync
+  unlinkSync,
+  writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {
@@ -69,6 +71,47 @@ describe('exec with a real child', () => {
       // Not a recursive delete: the junction leads to the real folder of the running `node`.
       unlinkSync(folder);
       rmdirSync(root);
+    }
+  });
+
+  it.skipIf(process.platform !== 'win32').each([
+    ['a line of its own', (command: string): string => `@${command}\r\n`],
+    // The shape of the older `node_modules/.bin` shims, where an unquoted `)` ends the block.
+    ['a parenthesized block', (command: string): string => `@if exist "%~f0" (\r\n  ${command}\r\n) else (\r\n  exit /b 1\r\n)\r\n`]
+  ])('should pass every argument whole through a batch file that forwards them on %s', async (_description, getContent) => {
+    const root = mkdtempSync(join(tmpdir(), 'exec-'));
+    try {
+      writeFileSync(join(root, 'shim.cmd'), getContent(`"${process.execPath}" "${ECHO_ARGS}" %*`));
+      const $arguments = [
+        'say "hi" & bye',
+        'say "hi & bye"',
+        'q"x & y',
+        'q"x | y > z < w',
+        'a"',
+        '"',
+        'a & b',
+        'a&b',
+        'a^b',
+        '(c)',
+        '"(c)',
+        '100%OS%',
+        '%OS% "%OS% & %OS%',
+        '!OS! "!OS!',
+        String.raw`c:\d "e\" & f`,
+        'c:\\d & e\\',
+        'c:\\d&e\\',
+        '',
+        'last'
+      ];
+      const env = { PATH: `${root};${process.env['PATH'] ?? ''}` };
+      for (const program of [join(root, 'shim.cmd'), join(root, 'shim'), 'shim']) {
+        const output = await exec([program, ...$arguments], { cwd: tmpdir(), env, isQuiet: true });
+        expect(JSON.parse(output)).toEqual($arguments);
+      }
+      const batchedOutput = await exec([join(root, 'shim.cmd'), { batchedArguments: $arguments }], { isQuiet: true });
+      expect(JSON.parse(batchedOutput)).toEqual($arguments);
+    } finally {
+      rmSync(root, { recursive: true });
     }
   });
 });

@@ -1,8 +1,16 @@
 import { assertNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import dedent from 'dedent';
 import { EventEmitter } from 'node:events';
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -304,6 +312,60 @@ describe('exec', () => {
     } finally {
       Object.defineProperty(process, 'platform', { value: originalPlatform });
     }
+  });
+
+  describe('with a batch file on Windows', () => {
+    const originalPlatform = process.platform;
+    let cwd: string;
+
+    beforeEach(() => {
+      cwd = mkdtempSync(join(tmpdir(), 'exec-'));
+      writeFileSync(join(cwd, 'tool.cmd'), '');
+      writeFileSync(join(cwd, 'tool.exe'), '');
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      mockSpawnSequence();
+    });
+
+    afterEach(() => {
+      Object.defineProperty(process, 'platform', { value: originalPlatform });
+      rmSync(cwd, { recursive: true });
+    });
+
+    it('should quote the arguments for the second parse of a batch file only', async () => {
+      await exec(['./tool.cmd', 'q"x & y', 'a&b'], { cwd, isQuiet: true });
+      await exec(['./tool.exe', 'q"x & y', 'a&b'], { cwd, isQuiet: true });
+      expect(mockSpawn.mock.calls.map(([command]: unknown[]) => command)).toEqual([
+        String.raw`./tool.cmd ^"q\^"x ^^^& y^^^" ^"a^&b^"`,
+        String.raw`./tool.exe ^"q\^"x ^& y^" a^&b`
+      ]);
+    });
+
+    it('should find the batch file through the PATH of the env option', async () => {
+      await exec(['tool', 'a&b'], { env: { NoDefaultCurrentDirectoryInExePath: '1', PATH: cwd, PATHEXT: '.cmd' }, isQuiet: true });
+      expect(mockSpawn.mock.calls[0]?.[0]).toBe('tool ^"a^&b^"');
+    });
+
+    it('should quote batched arguments for a batch file', async () => {
+      await exec(['./tool.cmd', { batchedArguments: ['a&b', 'c'] }], { cwd, isQuiet: true });
+      expect(mockSpawn.mock.calls[0]?.[0]).toBe('./tool.cmd ^"a^&b^" c');
+    });
+
+    it('should count the quotes of a batch file toward the batch budget', async () => {
+      const ARGUMENT_COUNT = 60;
+      const batchedArguments = Array.from({ length: ARGUMENT_COUNT }, () => `${'a'.repeat(97)}&`);
+
+      await exec(['./tool.exe', { batchedArguments }], { cwd, env: {}, isQuiet: true });
+      expect(mockSpawn).toHaveBeenCalledTimes(1);
+
+      mockSpawn.mockClear();
+      await exec(['./tool.cmd', { batchedArguments }], { cwd, isQuiet: true });
+      const commands = mockSpawn.mock.calls.map(([command]: unknown[]) => String(command));
+      expect(commands.length).toBeGreaterThan(1);
+      for (const command of commands) {
+        expect(command.length).toBeLessThanOrEqual(WINDOWS_MAX_BATCH_COMMAND_LENGTH);
+        expect(command).toContain('a^&^" ^"a');
+      }
+    });
   });
 
   it('should split ExecArg into batches when total exceeds limit', async () => {

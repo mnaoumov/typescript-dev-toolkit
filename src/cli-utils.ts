@@ -161,6 +161,27 @@ class SuccessTaskResult extends CliTaskResult {
 }
 
 /**
+ * Converts the arguments of a Windows batch file (`.bat` or `.cmd`, which every `node_modules/.bin` shim is) into a
+ * single command-line string.
+ *
+ * A batch file that forwards its arguments through `%*` puts their bare text on a new line, which `cmd.exe` parses
+ * a second time, after the escaping of {@link cmdEscapeCommandLine} is used up. There the `\"` inside an argument
+ * toggles the quoted section, so an operator after it would run the rest of the argument as a command of its own.
+ *
+ * Therefore this differs from {@link toCommandLine} in two ways: an argument with a `cmd.exe` operator is quoted even
+ * when it has no whitespace, and what the second parse reads outside its quoted sections is `^`-escaped for it. The
+ * escaping covers one such parse: a batch file that forwards `%*` through another batch file, or with `call`, needs more.
+ *
+ * Apply {@link cmdEscapeCommandLine} on top, as with {@link toCommandLine}.
+ *
+ * @param $arguments - The array of arguments to convert, without the batch file itself.
+ * @returns A string representing the arguments.
+ */
+export function toBatchFileArguments($arguments: string[]): string {
+  return $arguments.map((argument) => batchFileQuote(argument)).join(' ');
+}
+
+/**
  * Converts an array of command-line arguments into a single command-line string
  * using the `CommandLineToArgvW` convention (the standard used by the
  * Microsoft C runtime and most Windows programs).
@@ -220,18 +241,36 @@ const SINGLE_QUOTE_RE = /'/g;
 const POSIX_ESCAPED_SINGLE_QUOTE = String.raw`'\''`;
 
 /**
+ * Matches the characters that `cmd.exe` acts on when it parses a line of a batch file outside a quoted section. `%` is
+ * not one of them here: the text that `%*` expands to is not expanded again.
+ */
+const BATCH_FILE_OPERATOR_RE = /[()^<>&|]/;
+
+/**
+ * Matches every character that {@link BATCH_FILE_OPERATOR_RE} finds, for escaping them all.
+ */
+const BATCH_FILE_OPERATORS_RE = new RegExp(BATCH_FILE_OPERATOR_RE, 'g');
+
+/**
  * Quotes a single argument so that `CommandLineToArgvW` will decode it
+ * unchanged, leaving an argument that needs no quotes as it is.
+ *
+ * @param argument - The raw argument string.
+ * @returns The quoted argument string.
+ */
+function argvQuote(argument: string): string {
+  return argument.length > 0 && !/[\s\t\n\v"]/.test(argument) ? argument : argvQuoteAlways(argument);
+}
+
+/**
+ * Quotes a single argument, whatever it holds, so that `CommandLineToArgvW` will decode it
  * unchanged. Implements the ArgvQuote algorithm from
  * {@link https://learn.microsoft.com/archive/blogs/twistylittlepassagesallalike/everyone-quotes-command-line-arguments-the-wrong-way | Everyone quotes command line arguments the wrong way}.
  *
  * @param argument - The raw argument string.
  * @returns The quoted argument string.
  */
-function argvQuote(argument: string): string {
-  if (argument.length > 0 && !/[\s\t\n\v"]/.test(argument)) {
-    return argument;
-  }
-
+function argvQuoteAlways(argument: string): string {
   const BACKSLASH_ESCAPE_FACTOR = 2;
   let result = '"';
   for (let index = 0; index < argument.length; index++) {
@@ -252,6 +291,21 @@ function argvQuote(argument: string): string {
 
   result += '"';
   return result;
+}
+
+/**
+ * Quotes a single argument of a batch file. See {@link toBatchFileArguments}.
+ *
+ * @param argument - The raw argument string.
+ * @returns The quoted argument string.
+ */
+function batchFileQuote(argument: string): string {
+  const quoted = BATCH_FILE_OPERATOR_RE.test(argument) ? argvQuoteAlways(argument) : argvQuote(argument);
+  // Every quote toggles the quoted section of `cmd.exe`, `\"` included, so the parts at even indexes are outside one.
+  const PARTS_PER_QUOTED_SECTION = 2;
+  const parts = quoted.split('"').map((part, index) => index % PARTS_PER_QUOTED_SECTION === 0 ? part.replaceAll(BATCH_FILE_OPERATORS_RE, '^$&') : part);
+  // An unpaired closing quote would open a section that swallows the arguments after it. It ends the text, so nothing follows it.
+  return parts.length % PARTS_PER_QUOTED_SECTION === 1 ? parts.join('"') : `${parts.slice(0, -1).join('"')}^"`;
 }
 
 /**

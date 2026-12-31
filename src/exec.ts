@@ -16,8 +16,10 @@ import { assertNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { spawn } from 'node:child_process';
 import process from 'node:process';
 
+import { isBatchFile } from './batch-file.ts';
 import {
   cmdEscapeCommandLine as commandEscapeCommandLine,
+  toBatchFileArguments,
   toCommandLine,
   toPosixCommandLine
 } from './cli-utils.ts';
@@ -263,7 +265,7 @@ export function exec(command: CommandPart[] | string, options: ExecOptions = {})
       return batchResult;
     }
     const $arguments = command.filter((part): part is string => typeof part === 'string');
-    const commandLine = buildCommandLine($arguments);
+    const commandLine = buildCommandLine($arguments, isBatchFileCommand($arguments, options));
 
     const maxCommandLength = getMaxCommandLength();
     const effectiveLength = getEffectiveCommandLineLength(commandLine);
@@ -556,6 +558,11 @@ interface ExecuteBatchesParams {
   readonly batches: string[][];
 
   /**
+   * Whether the program is a Windows batch file.
+   */
+  readonly isBatchFileProgram: boolean;
+
+  /**
    * The exec options.
    */
   readonly options: ExecOptions;
@@ -644,18 +651,23 @@ export function getMaxBatchCommandLength(): number {
  * {@link spawnViaShell} will route through on the current platform.
  *
  * On Windows the command is executed via `cmd.exe`, so it uses the
- * `CommandLineToArgvW` convention ({@link toCommandLine}); {@link spawnViaShell}
+ * `CommandLineToArgvW` convention ({@link toCommandLine}), or {@link toBatchFileArguments}
+ * for the arguments of a batch file; {@link spawnViaShell}
  * then applies {@link cmdEscapeCommandLine} on top for `cmd.exe` metacharacters.
  * Elsewhere the command is executed via `sh -c`, so it uses POSIX single-quote
  * quoting ({@link toPosixCommandLine}) and needs no further escaping.
  *
  * The platform branch here MUST stay in sync with the one in {@link spawnViaShell}.
  *
- * @param $arguments - The argument array to quote and join.
+ * @param $arguments - The argument array to quote and join, the program first.
+ * @param isBatchFileProgram - Whether the program is a Windows batch file.
  * @returns The quoted command-line string for the current platform's shell.
  */
-function buildCommandLine($arguments: string[]): string {
-  return process.platform === 'win32' ? toCommandLine($arguments) : toPosixCommandLine($arguments);
+function buildCommandLine($arguments: string[], isBatchFileProgram: boolean): string {
+  return [
+    quoteArguments($arguments.slice(0, 1), false),
+    quoteArguments($arguments.slice(1), isBatchFileProgram)
+  ].filter((part) => part !== '').join(' ');
 }
 
 /**
@@ -738,13 +750,13 @@ function describeExitFailure(params: DescribeExitFailureParams): string {
  * @returns A Promise resolving to the concatenated result.
  */
 async function executeBatches(params: ExecuteBatchesParams): Promise<ExecResult | string> {
-  const { baseCommand, batches, options } = params;
+  const { baseCommand, batches, isBatchFileProgram, options } = params;
   const stdoutParts: string[] = [];
   const stderrParts: string[] = [];
   let failure: ExecResult | null = null;
 
   for (const batch of batches) {
-    const batchCommand = `${baseCommand} ${buildCommandLine(batch)}`;
+    const batchCommand = `${baseCommand} ${quoteArguments(batch, isBatchFileProgram)}`;
     const result = await execString({
       command: batchCommand,
       options
@@ -835,11 +847,12 @@ function handleBatchedCommand(parts: CommandPart[], options: ExecOptions): null 
   const execArgument = execArguments[0];
   assertNonNullable(execArgument);
   const staticParts = parts.filter((part): part is string => typeof part === 'string');
-  const baseCommand = buildCommandLine(staticParts);
+  const isBatchFileProgram = isBatchFileCommand([...staticParts, ...execArgument.batchedArguments], options);
+  const baseCommand = buildCommandLine(staticParts, isBatchFileProgram);
   const maxCommandLength = getMaxBatchCommandLength();
 
   // Try expanding all args inline
-  const fullCommand = `${baseCommand} ${buildCommandLine([...execArgument.batchedArguments])}`;
+  const fullCommand = `${baseCommand} ${quoteArguments([...execArgument.batchedArguments], isBatchFileProgram)}`;
   if (getEffectiveCommandLineLength(fullCommand) <= maxCommandLength) {
     return execString({
       command: fullCommand,
@@ -852,7 +865,7 @@ function handleBatchedCommand(parts: CommandPart[], options: ExecOptions): null 
   let currentBatch: string[] = [];
 
   for (const argument of execArgument.batchedArguments) {
-    const tentative = `${baseCommand} ${buildCommandLine([...currentBatch, argument])}`;
+    const tentative = `${baseCommand} ${quoteArguments([...currentBatch, argument], isBatchFileProgram)}`;
     if (getEffectiveCommandLineLength(tentative) > maxCommandLength) {
       if (currentBatch.length === 0) {
         return Promise.reject(
@@ -876,6 +889,7 @@ function handleBatchedCommand(parts: CommandPart[], options: ExecOptions): null 
   return executeBatches({
     baseCommand,
     batches,
+    isBatchFileProgram,
     options
   });
 }
@@ -889,6 +903,30 @@ function handleBatchedCommand(parts: CommandPart[], options: ExecOptions): null 
  */
 function isAbnormalTermination(result: ExecResult): boolean {
   return result.exitSignal !== null || toNtStatus(result.exitCode) !== null;
+}
+
+/**
+ * Checks whether a command is a Windows batch file whose arguments must be quoted as {@link toBatchFileArguments} does.
+ *
+ * Finding the program reads the file system, so it is left out when both ways of quoting give the same text.
+ *
+ * @param $arguments - The program and all its arguments.
+ * @param options - The exec options, whose folder and environment decide which file the program is.
+ * @returns Whether to quote the arguments for a batch file.
+ */
+function isBatchFileCommand($arguments: string[], options: ExecOptions): boolean {
+  const [program, ...programArguments] = $arguments;
+  return process.platform === 'win32'
+    && program !== undefined
+    && toBatchFileArguments(programArguments) !== toCommandLine(programArguments)
+    && isBatchFile({
+      cwd: options.cwd ?? process.cwd(),
+      env: {
+        ...getChildEnv(),
+        ...options.env
+      },
+      program
+    });
 }
 
 /**
@@ -912,6 +950,20 @@ function pushIfNotEmpty(accumulator: string[], output: string): void {
   if (output !== '') {
     accumulator.push(output);
   }
+}
+
+/**
+ * Quotes and joins arguments for the shell of the current platform. See {@link buildCommandLine}.
+ *
+ * @param $arguments - The arguments to quote.
+ * @param isBatchFileProgram - Whether they are the arguments of a Windows batch file.
+ * @returns The quoted arguments.
+ */
+function quoteArguments($arguments: string[], isBatchFileProgram: boolean): string {
+  if (process.platform !== 'win32') {
+    return toPosixCommandLine($arguments);
+  }
+  return isBatchFileProgram ? toBatchFileArguments($arguments) : toCommandLine($arguments);
 }
 
 /**

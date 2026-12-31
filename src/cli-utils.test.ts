@@ -12,6 +12,7 @@ import {
 import {
   CliTaskResult,
   cmdEscapeCommandLine as commandEscapeCommandLine,
+  toBatchFileArguments,
   toCommandLine,
   wrapCliTask
 } from './cli-utils.ts';
@@ -59,6 +60,25 @@ describe('toCommandLine', () => {
     [['she said, "you had me at hello"'], String.raw`"she said, \"you had me at hello\""`]
   ])('should convert %j to %j', ($arguments: string[], expected: string) => {
     expect(toCommandLine($arguments)).toBe(expected);
+  });
+});
+
+describe('toBatchFileArguments', () => {
+  it.each([
+    [['simple', 'path\\', '100%OS%', ''], String.raw`simple path\ 100%OS% ""`],
+    [['a & b'], '"a & b"'],
+    // Quoted although they have no whitespace, because the batch file would run what follows the operator.
+    [['a&b', '(c)', 'a^b'], '"a&b" "(c)" "a^b"'],
+    [['c:\\a&b\\'], String.raw`"c:\a&b\\"`],
+    // The two inner quotes pair up, so the operator after them is inside a quoted section.
+    [['say "hi" & bye'], String.raw`"say \"hi\" & bye"`],
+    // An operator between the inner quotes is outside of one.
+    [['say "hi & bye"'], String.raw`"say \"hi ^& bye\""`],
+    // The closing quote has no pair, so it must not open a section.
+    [['q"x & y', 'a & b'], String.raw`"q\"x ^& y^" "a & b"`],
+    [['"'], String.raw`"\"^"`]
+  ])('should convert %j to %j', ($arguments: string[], expected: string) => {
+    expect(toBatchFileArguments($arguments)).toBe(expected);
   });
 });
 
