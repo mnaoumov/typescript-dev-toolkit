@@ -364,7 +364,7 @@ A finding that nothing on your side can fix yet, such as an advisory with no pat
 ]
 ```
 
-An exception never silences a finding for good. Once it expires, its finding fails again. A live exception that covers no finding fails too, so it is removed once the fix ships. An `npm audit` that cannot reach its endpoint is reported as "could not check": it is neither a finding nor a pass, and the check fails until the endpoint answers.
+An exception never silences a finding for good. Once it expires, its finding fails again. A live exception that covers no finding fails too, so it is removed once the fix ships. An `npm audit` that cannot reach its endpoint is reported as "could not check": it is neither a finding nor a pass, and the check fails until the endpoint answers. The audit is asked twice before that, so one dropped connection does not fail the check. While anything could not be read, no exception is reported as unused.
 
 ### Pack smoke
 
