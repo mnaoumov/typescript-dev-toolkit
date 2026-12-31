@@ -1,5 +1,19 @@
 # CHANGELOG
 
+## 19.0.0
+
+This release has 1 breaking change and 2 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### Breaking changes
+
+- **build:** type-check and emit declarations with TypeScript 7
+  - checkProjectTypes takes tsConfigPath instead of options and rootNames, and no longer takes shouldKeepDiagnostic. A tsconfig.json that sets baseUrl or moduleResolution node fails to compile. In a script of your own, run the compiler with resolveNativeTscCommand from native-typescript, because the tsc command in node_modules/.bin may be either version.
+
+### Fixed
+
+- **check-dependencies:** call no exception unused while something could not be read
+- **docs-site:** resolve the checkout path before looking for it in the pages
+
 ## 18.1.0
 
 This release has 1 new feature and 3 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
