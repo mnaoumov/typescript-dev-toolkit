@@ -66,6 +66,13 @@ interface ExecCwdOptions {
   readonly cwd: string;
 }
 
+interface UnreadCase {
+  readonly expected: string;
+  readonly name: string;
+  readonly params: AnswerParams;
+  readonly rootSetup?: 'prepare-script-and-node-modules' | 'prepare-script';
+}
+
 /**
  * `npm audit --json` from a lockfile with two advisories on `cross-spawn`, one on `minimatch` reached through `glob`
  * (which therefore names it by string only), and an advisory with no GitHub URL. Trimmed from a real run.
@@ -473,6 +480,10 @@ describe('assertCleanDependencies', () => {
     });
   }
 
+  function getAuditFolders(): string[] {
+    return mockExec.mock.calls.filter(([command]) => command[1] === 'audit').map(([, options]) => options.cwd);
+  }
+
   it('should pass when every package is clean', async () => {
     answer({ audit: {} });
     await expect(assertCleanDependencies({ today: TODAY })).resolves.toBeUndefined();
@@ -554,6 +565,68 @@ describe('assertCleanDependencies', () => {
     await expect(assertCleanDependencies({ today: TODAY })).rejects.toThrow(
       /^Could not check the advisories, so this is neither a finding nor a pass:\n {2}the root package: request to/
     );
+  });
+
+  it('should ask the audit once more when it did not answer, and pass when the second answer is clean', async () => {
+    answer({ audit: {} });
+    mockExec.mockResolvedValueOnce(result(AUDIT_UNREACHABLE, 1));
+    await expect(assertCleanDependencies({ today: TODAY })).resolves.toBeUndefined();
+    expect(getAuditFolders()).toEqual([root, root, join(root, 'nested')]);
+  });
+
+  it('should give up on an audit that did not answer twice', async () => {
+    answer({ audit: { '.': AUDIT_UNREACHABLE } });
+    await expect(assertCleanDependencies({ today: TODAY })).rejects.toThrow('Could not check the advisories');
+    expect(getAuditFolders()).toEqual([root, root, join(root, 'nested')]);
+  });
+
+  it.each<UnreadCase>([
+    {
+      expected: 'Could not check the advisories',
+      name: 'an audit did not answer',
+      params: { audit: { nested: AUDIT_UNREACHABLE } }
+    },
+    {
+      expected: '`npm ci --dry-run` exited with 1',
+      name: 'the dry run failed',
+      params: { audit: {}, dryRun: { nested: result('', 1, 'npm error network') } }
+    },
+    {
+      expected: '`npm ci --dry-run` exited with 1',
+      name: 'the dry run failed where npm install-scripts ls answered',
+      params: { audit: {}, dryRun: { '.': result('', 1, 'npm error network') } },
+      rootSetup: 'prepare-script-and-node-modules'
+    },
+    {
+      expected: '`npm install-scripts ls` exited with 1',
+      name: 'npm install-scripts ls failed',
+      params: { audit: {}, installScriptsList: { '.': result('', 1, 'npm error network') } },
+      rootSetup: 'prepare-script-and-node-modules'
+    },
+    {
+      expected: 'Could not check the blocked install scripts',
+      name: 'the blocked install scripts could not be read',
+      params: { audit: {} },
+      rootSetup: 'prepare-script'
+    }
+  ])('should not call a live exception unused when $name', async ({ expected, params, rootSetup }) => {
+    if (rootSetup) {
+      await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { prepare: 'husky' } }));
+    }
+    if (rootSetup === 'prepare-script-and-node-modules') {
+      await mkdir(join(root, 'node_modules'));
+    }
+    await writeFile(
+      join(root, DEPENDENCY_CHECK_EXCEPTIONS_FILE_NAME),
+      JSON.stringify([
+        { advisory: 'GHSA-aaaa-bbbb-cccc', expires: '2027-01-31', reason: 'r' },
+        { expires: '2027-01-31', reason: 'r', warning: 'peer eslint' }
+      ])
+    );
+    answer(params);
+    const error = await assertCleanDependencies({ today: TODAY }).catch((error_) => error_);
+    expect(String(error)).toContain(expected);
+    expect(String(error)).not.toContain('cover no finding any more');
   });
 
   it('should report every kind of problem in one error', async () => {

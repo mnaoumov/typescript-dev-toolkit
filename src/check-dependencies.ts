@@ -24,7 +24,10 @@
  *   so its finding fails again, and a live entry that covers no finding fails too, so a stale one cannot linger after
  *   the fix ships.
  * - **An unreachable audit endpoint is "could not check".** It is reported as its own failure, never as a finding and
- *   never as a pass, because npm exits non-zero there too and the two are otherwise indistinguishable.
+ *   never as a pass, because npm exits non-zero there too and the two are otherwise indistinguishable. The audit is
+ *   asked twice before that, because npm retries no audit request itself.
+ * - **A partial reading calls no exception unused.** While any audit or any folder's install warnings could not be read,
+ *   an exception that covers nothing may cover a finding nobody saw, so none is reported as stale.
  *
  * Node deprecation warnings are the third kind the gate fails on, and `gate()` handles them: once a project defines
  * the {@link DEPENDENCY_CHECK_SCRIPT_NAME} script, the gate runs its steps under `--throw-deprecation`.
@@ -254,7 +257,7 @@ export interface EvaluatedFindings {
   readonly uncovered: readonly DependencyCheckFinding[];
 
   /**
-   * Live exceptions that cover no finding.
+   * Live exceptions that cover no finding. Empty when {@link EvaluateFindingsParams.hasUnreadFindings} is set.
    */
   readonly unused: readonly DependencyCheckException[];
 }
@@ -272,6 +275,12 @@ export interface EvaluateFindingsParams {
    * Every finding, in every folder.
    */
   readonly findings: readonly DependencyCheckFinding[];
+
+  /**
+   * Whether something could not be read, so `findings` may miss some. No exception is then reported as unused. Defaults
+   * to `false`.
+   */
+  readonly hasUnreadFindings?: boolean;
 
   /**
    * The date to expire exceptions against.
@@ -312,6 +321,11 @@ export interface InstallWarningsReport {
    * Why the blocked install scripts could not be read, or `null` when they were.
    */
   readonly installScriptsNotCheckedReason: null | string;
+
+  /**
+   * Whether every warning was read: no command failed, and the blocked install scripts were read.
+   */
+  readonly isComplete: boolean;
 
   /**
    * Each warning, as {@link parseNpmWarnings} returns it, and a line for each command that failed.
@@ -362,18 +376,14 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
   const installScriptsNotChecked: string[] = [];
   const jitiUsages: string[] = [];
   const findings: DependencyCheckFinding[] = [];
+  let hasUnreadFindings = false;
 
   for (const folder of await findPackageLockFolders(root)) {
     const cwd = join(root, folder);
 
-    const auditResult = await exec(['npm', 'audit', '--json'], {
-      cwd,
-      isQuiet: true,
-      shouldIgnoreExitCode: true,
-      shouldIncludeDetails: true
-    });
-    const report = parseAuditReport(auditResult.stdout);
+    const report = await readAuditReport(cwd);
     if (report.kind === 'could-not-check') {
+      hasUnreadFindings = true;
       couldNotCheck.push(`${toFolderLabel(folder)}: ${report.reason}`);
     } else {
       findings.push(...report.advisories.map((advisory) => ({ advisory, folder })));
@@ -386,6 +396,9 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
 
     const installWarnings = await readInstallWarnings(cwd);
     findings.push(...installWarnings.warnings.map((warning) => ({ folder, warning })));
+    if (!installWarnings.isComplete) {
+      hasUnreadFindings = true;
+    }
     if (installWarnings.installScriptsNotCheckedReason !== null) {
       installScriptsNotChecked.push(`${toFolderLabel(folder)}: ${installWarnings.installScriptsNotCheckedReason}`);
     }
@@ -396,6 +409,7 @@ export async function assertCleanDependencies(options: AssertCleanDependenciesOp
     evaluated: evaluateFindings({
       exceptions,
       findings,
+      hasUnreadFindings,
       today: options.today ?? new Date()
     }),
     installScriptsNotChecked,
@@ -436,7 +450,7 @@ export function evaluateFindings(params: EvaluateFindingsParams): EvaluatedFindi
   return {
     expired,
     uncovered,
-    unused: liveExceptions.filter((exception) => !usedExceptions.has(exception))
+    unused: params.hasUnreadFindings ? [] : liveExceptions.filter((exception) => !usedExceptions.has(exception))
   };
 }
 
@@ -718,13 +732,14 @@ export async function readInstallWarnings(cwd: string): Promise<InstallWarningsR
   }
 
   if (!shouldIgnoreScripts) {
-    return { installScriptsNotCheckedReason: null, warnings };
+    return { installScriptsNotCheckedReason: null, isComplete: dryRunResult.exitCode === 0, warnings };
   }
 
   if (!existsSync(join(cwd, 'node_modules'))) {
     return {
       installScriptsNotCheckedReason: 'its package.json has an install lifecycle script, so the dry run ran with --ignore-scripts, '
         + 'which hides blocked install scripts, and there is no node_modules for `npm install-scripts ls` to read',
+      isComplete: false,
       warnings
     };
   }
@@ -740,7 +755,7 @@ export async function readInstallWarnings(cwd: string): Promise<InstallWarningsR
   } else {
     warnings.push(`\`npm install-scripts ls\` exited with ${String(listResult.exitCode)}: ${lastLine(listResult.stderr)}`);
   }
-  return { installScriptsNotCheckedReason: null, warnings };
+  return { installScriptsNotCheckedReason: null, isComplete: dryRunResult.exitCode === 0 && listResult.exitCode === 0, warnings };
 }
 
 function formatFinding(finding: DependencyCheckFinding): string {
@@ -776,6 +791,30 @@ function isCovered(finding: DependencyCheckFinding, exception: DependencyCheckEx
 function lastLine(text: string): string {
   return text.trim().replace(/^[\s\S]*\n/, '');
 }
+
+/**
+ * Audits one npm package folder. An audit that gave no answer is run once more: the advisories are asked for with a
+ * `POST`, which npm never retries itself (`make-fetch-happen`, `lib/remote.js`), so one dropped connection would
+ * otherwise fail the whole gate.
+ *
+ * @param cwd - The folder.
+ * @returns A {@link Promise} that resolves with the {@link AuditReport} of the last run.
+ */
+async function readAuditReport(cwd: string): Promise<AuditReport> {
+  const report = await runAudit(cwd);
+  return report.kind === 'could-not-check' ? await runAudit(cwd) : report;
+}
+
+async function runAudit(cwd: string): Promise<AuditReport> {
+  const result = await exec(['npm', 'audit', '--json'], {
+    cwd,
+    isQuiet: true,
+    shouldIgnoreExitCode: true,
+    shouldIncludeDetails: true
+  });
+  return parseAuditReport(result.stdout);
+}
+
 function toAuditAdvisory(via: AuditViaJson, packageName: string): AuditAdvisory {
   const url = typeof via.url === 'string' ? via.url : '';
   const ghsaId = GITHUB_ADVISORY_URL_REG_EXP.exec(url)?.groups?.['id'];
