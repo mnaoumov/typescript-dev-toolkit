@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 19.0.1
+
+This release has 2 fixes.
+
+### Fixed
+
+- **exec:** pass an argument with a quote whole through a batch file on Windows
+- **exec:** run a program whose path has a space on Windows
+
 ## 19.0.0
 
 This release has 1 breaking change and 2 fixes. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
