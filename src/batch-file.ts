@@ -4,7 +4,7 @@
  * Finds out whether a program name leads to a Windows batch file.
  */
 
-import { lstatSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import {
   extname,
   resolve
@@ -104,19 +104,19 @@ function getSearchFolders(params: IsBatchFileParams): string[] {
 }
 
 /**
- * Checks whether a path leads to something other than a folder.
+ * Checks whether a path leads to a file. A junction to a folder does not, and `cmd.exe` passes over it.
  *
- * Not `existsSync`: it answers `false` for an app execution alias (`%LOCALAPPDATA%\Microsoft\WindowsApps\<name>.exe`), which `cmd.exe`
- * does run, so the search would go on to a batch file of the same name.
+ * Not `existsSync`: it answers `false` for an app execution alias (`%LOCALAPPDATA%/Microsoft/WindowsApps/<name>.exe`), which
+ * `cmd.exe` does run, so the search would go on to a batch file of the same name. Reading such an alias fails with `EACCES`.
  *
  * @param path - The path to check.
- * @returns Whether a file is there. A path that cannot be read, such as one on an unreachable share, has none.
+ * @returns Whether a file is there. A path that cannot be read for another reason, such as one on an unreachable share, has none.
  */
 function isExistingFile(path: string): boolean {
   try {
-    return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === false;
-  } catch {
-    return false;
+    return statSync(path, { throwIfNoEntry: false })?.isDirectory() === false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EACCES';
   }
 }
 

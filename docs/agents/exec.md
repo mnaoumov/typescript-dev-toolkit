@@ -5,7 +5,10 @@
 - **The arguments of a batch file are parsed twice, so `exec` first finds out whether the program is one.** A `.cmd` or `.bat` file that forwards `%*`, which every `node_modules/.bin/<tool>.cmd` does, puts the bare arguments on a new line, and `cmd.exe` parses that line again after our `^` escaping is used up. There `\"` toggles the quoted section, so in `q"x & y` the `&` ran `y` as a command. `toBatchFileArguments` (`src/cli-utils.ts`) quotes an argument with an operator even when it has no space, and puts a `^` only before what that second parse reads outside quotes. `isBatchFile` (`src/batch-file.ts`) looks the program up as `cmd.exe` does, and `exec` calls it only when the two ways of quoting differ, so an ordinary command reads no folder.
   - **It is part of the assembled line, not of `spawnViaShell`**, so `getEffectiveCommandLineLength` measures it with no change of its own.
   - **Do not switch to `""` for a quote, or to escaping the whole argument twice.** Measured on 2026-12-31 through real shims: `""` reaches `node` whole, but `powershell.exe` behind a shim splits such an argument, even `say "hi" & bye`, which works with `\"`. Escaping twice leaves the carets in `%1`, so a batch file that reads `"%~1"` fails on `a & b`, which works now.
-  - **One limit is left:** a batch file that forwards `%*` through a second batch file parses a third time, and there an argument whose operator is outside a quoted section (`q"x & y`) is still cut. A command passed to `exec` as a string is sent as the caller quoted it.
+  - **What is still not delivered whole:**
+    - A batch file that forwards `%*` through a second batch file parses a third time, and there an argument whose operator is outside a quoted section (`q"x & y`) is cut. Forwarding with `call` also doubles a `^` inside quotes and expands `%OS%`.
+    - A batch file that puts quotes of its own around `%1` (`"%1"` instead of `"%~1"`) fails on every argument that arrives quoted. That was always so for `a & b`, and since this change it is so for `a&b` too, which has to be quoted for `%*`.
+    - A command passed to `exec` as a string is sent as the caller quoted it.
 
 ## L18. The Windows command-line budget is not 8191 — measure what you can, reserve for what you cannot
 

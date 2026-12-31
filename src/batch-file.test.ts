@@ -2,6 +2,8 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -11,10 +13,19 @@ import {
   beforeEach,
   describe,
   expect,
-  it
+  it,
+  vi
 } from 'vitest';
 
 import { isBatchFile } from './batch-file.ts';
+
+vi.mock('node:fs', async (importOriginal) => {
+  const $module = await importOriginal<typeof import('node:fs')>();
+  return {
+    ...$module,
+    statSync: vi.fn($module.statSync)
+  };
+});
 
 // Lower case, because the tests also run on a file system that tells `tool.cmd` from `tool.CMD`.
 const PATHEXT = '.exe;.bat;.cmd';
@@ -106,6 +117,22 @@ describe('isBatchFile', () => {
   it('should not take a folder for the program', () => {
     mkdirSync(join(first, 'tool.cmd'));
     expect(isBatchFile({ cwd: root, env: { PATH: first, PATHEXT }, program: 'tool' })).toBe(false);
+  });
+
+  it('should pass over a junction to a folder', () => {
+    symlinkSync(second, join(first, 'tool.exe'), 'junction');
+    touch(join(second, 'tool.cmd'));
+    expect(isBatchFile({ cwd: root, env: { PATH: `${first};${second}`, PATHEXT }, program: 'tool' })).toBe(true);
+  });
+
+  it('should stop at an app execution alias, which cannot be read but runs', () => {
+    touch(join(second, 'tool.cmd'));
+    vi.mocked(statSync).mockImplementationOnce(() => {
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    });
+    const env = { NoDefaultCurrentDirectoryInExePath: '1', PATH: `${first};${second}`, PATHEXT };
+    expect(isBatchFile({ cwd: root, env, program: 'tool' })).toBe(false);
+    expect(isBatchFile({ cwd: root, env, program: 'tool' })).toBe(true);
   });
 
   it('should answer false for a program that is not found, with no PATH and no PATHEXT', () => {

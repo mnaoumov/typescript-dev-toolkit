@@ -170,7 +170,7 @@ class SuccessTaskResult extends CliTaskResult {
  *
  * Therefore this differs from {@link toCommandLine} in two ways: an argument with a `cmd.exe` operator is quoted even
  * when it has no whitespace, and what the second parse reads outside its quoted sections is `^`-escaped for it. The
- * escaping covers one such parse: a batch file that forwards `%*` through another batch file needs more.
+ * escaping covers one such parse: a batch file that forwards `%*` through another batch file, or with `call`, needs more.
  *
  * Apply {@link cmdEscapeCommandLine} on top, as with {@link toCommandLine}.
  *
