@@ -17,7 +17,6 @@ import { join } from '@mnaoumov/typescript-lib/path';
 
 import {
   checkProjectTypes,
-  parseTsConfig,
   toCanonical
 } from './check-project-types.ts';
 import { RepoPaths } from './repo-paths.ts';
@@ -80,12 +79,10 @@ export function validateDeclarations(options: ValidateDeclarationsOptions = {}):
   let isValid = true;
 
   for (const tsConfigFileName of VALIDATE_DECLARATIONS_TS_CONFIG_FILE_NAMES) {
-    const { fileNames, options: compilerOptions } = parseTsConfig(join(root, tsConfigFileName));
     const isConfigValid = checkProjectTypes({
       isVerbose: options.isVerbose ?? false,
-      options: compilerOptions,
-      rootNames: fileNames,
-      shouldKeepFile: (fileName) => shouldKeepProjectFile({ fileName, rootCanonical })
+      shouldKeepFile: (fileName) => shouldKeepProjectFile({ fileName, rootCanonical }),
+      tsConfigPath: join(root, tsConfigFileName)
     });
     isValid &&= isConfigValid;
   }

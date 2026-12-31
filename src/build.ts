@@ -23,11 +23,11 @@ import {
 
 import {
   checkProjectTypes,
-  parseTsConfig,
   toCanonical
 } from './check-project-types.ts';
 import { readdirPosix } from './fs.ts';
 import { readJson } from './json.ts';
+import { resolveNativeTscCommand } from './native-typescript.ts';
 import {
   npmRunOptional,
   NpmRunOptionalResult
@@ -108,14 +108,14 @@ export async function buildCompileSvelte(): Promise<void> {
  *
  * The general `tsc` pass runs with `skipLibCheck: true` (configured in `tsconfig.json`) so it does
  * not fail on broken upstream `.d.ts` files we do not control. Afterwards, {@link areProjectTypesValid}
- * re-runs the type-check in-memory with `skipLibCheck: false`, reporting only diagnostics from the
+ * re-runs the type-check with `skipLibCheck: false`, reporting only diagnostics from the
  * files we own, so the declarations we author are still fully validated.
  *
  * @returns A {@link Promise} that resolves when the code compiles successfully.
  * @throws If the project's own declarations fail validation.
  */
 export async function buildCompileTypeScript(): Promise<void> {
-  await execFromRoot([...resolveToolCommand({ tool: 'tsc' }), '--build', '--force']);
+  await execFromRoot([...resolveNativeTscCommand(), '--build', '--force']);
 
   if (!areProjectTypesValid()) {
     throw new Error('TypeScript declaration validation failed.');
@@ -187,7 +187,7 @@ interface ShouldKeepProjectFileParams {
 }
 
 /**
- * Re-runs the project type-check in-memory with `skipLibCheck: false`, reporting only diagnostics
+ * Re-runs the project type-check with `skipLibCheck: false`, reporting only diagnostics
  * whose source file belongs to the project (under the root folder, outside `node_modules`).
  *
  * @returns `true` when the project's own files have no type errors, `false` otherwise.
@@ -201,12 +201,10 @@ function areProjectTypesValid(): boolean {
   }
 
   const rootCanonical = toCanonical(root);
-  const { fileNames, options } = parseTsConfig(join(root, RepoPaths.TsConfigJson));
 
   return checkProjectTypes({
-    options,
-    rootNames: fileNames,
-    shouldKeepFile: (fileName) => shouldKeepProjectFile({ fileName, rootCanonical })
+    shouldKeepFile: (fileName) => shouldKeepProjectFile({ fileName, rootCanonical }),
+    tsConfigPath: join(root, RepoPaths.TsConfigJson)
   });
 }
 

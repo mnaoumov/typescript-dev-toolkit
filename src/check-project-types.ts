@@ -8,24 +8,32 @@
  *
  * When upstream types are fixed, the `Ignored N diagnostic(s)` count drops to `0`, signalling the
  * workaround is no longer doing anything.
+ *
+ * The check runs on the API of TypeScript 7 (`@typescript/native`), not on its `tsc` command: the command stops at the
+ * first kind of diagnostic it finds, so a syntax error in a dependency would hide every type error of the project.
+ * {@link parseTsConfig} stays on the `typescript` package, because the modules that build their own programs take its
+ * options.
  */
 
 import type {
   CompilerOptions,
-  Diagnostic,
   FormatDiagnosticsHost,
   ParseConfigFileHost
 } from 'typescript';
 
+import {
+  API,
+  formatDiagnosticsWithColorAndContext
+} from '@typescript/native/sync';
+import {
+  dirname,
+  resolve
+} from 'node:path';
 import process from 'node:process';
 import {
-  createProgram,
-  DiagnosticCategory,
   formatDiagnostic,
   formatDiagnostics,
-  formatDiagnosticsWithColorAndContext,
   getParsedCommandLineOfConfigFile,
-  getPreEmitDiagnostics,
   sys
 } from 'typescript';
 
@@ -34,35 +42,13 @@ import {
  */
 export interface CheckProjectTypesParams {
   /**
-   * When `true`, the ignored diagnostics (those dropped by {@link CheckProjectTypesParams.shouldKeepFile}
-   * or {@link CheckProjectTypesParams.shouldKeepDiagnostic}) are printed in full after the ignored
-   * count, so they can be inspected. When omitted or `false`, only the count is printed.
+   * When `true`, the ignored diagnostics (those dropped by {@link CheckProjectTypesParams.shouldKeepFile})
+   * are printed in full after the ignored count, so they can be inspected. When omitted or `false`, only
+   * the count is printed.
    *
    * @default `false`
    */
   readonly isVerbose?: boolean;
-
-  /**
-  Compiler options for the program. `skipLibCheck` is always forced to `false`.
-   */
-  readonly options: CompilerOptions;
-
-  /**
-  The root files to type-check.
-   */
-  readonly rootNames: readonly string[];
-
-  /**
-   * Decides whether a diagnostic should be reported, based on the diagnostic itself rather than its
-   * source file. Runs in addition to {@link CheckProjectTypesParams.shouldKeepFile} — a diagnostic is
-   * reported only when both predicates keep it. Use this to drop diagnostics that are reported in a
-   * file we own but are caused by something we do not control (e.g. a cross-module-format interop
-   * complaint about a third-party import). When omitted, no diagnostic is dropped on this basis.
-   *
-   * @param diagnostic - The diagnostic to evaluate.
-   * @returns `true` to report the diagnostic, `false` to ignore it.
-   */
-  readonly shouldKeepDiagnostic?: (diagnostic: Diagnostic) => boolean;
 
   /**
    * Decides whether a diagnostic's source file is one we care about.
@@ -71,6 +57,12 @@ export interface CheckProjectTypesParams {
    * @returns `true` to report the diagnostic, `false` to ignore it.
    */
   readonly shouldKeepFile: (fileName: string) => boolean;
+
+  /**
+   * Path to the config file whose files are type-checked. Its `skipLibCheck` is always overridden with `false`,
+   * and nothing is emitted.
+   */
+  readonly tsConfigPath: string;
 }
 
 /**
@@ -95,41 +87,45 @@ const FORMAT_HOST: FormatDiagnosticsHost = {
 };
 
 /**
- * Type-checks a set of files with `skipLibCheck: false`, but reports only the diagnostics whose
+ * Type-checks the files of a config with `skipLibCheck: false`, but reports only the diagnostics whose
  * source file passes `shouldKeepFile`. Diagnostics from files we do not control (e.g. broken
  * third-party `.d.ts` pulled in transitively) are dropped, while still being counted for
- * visibility. When `isVerbose` is set, the dropped diagnostics are also printed in full.
+ * visibility. When `isVerbose` is set, the dropped diagnostics are also printed in full. A diagnostic that
+ * belongs to no file is always reported.
  *
- * @param params - The program inputs and the keep predicate.
- * @returns `true` when no reported diagnostic is an error, `false` otherwise.
+ * @param params - The config to check and the keep predicate.
+ * @returns `true` when no diagnostic is reported, `false` otherwise.
  */
 export function checkProjectTypes(params: CheckProjectTypesParams): boolean {
-  const options: CompilerOptions = {
-    ...params.options,
-    skipLibCheck: false
-  };
+  const tsConfigPath = resolve(params.tsConfigPath);
+  using api = new API({ cwd: dirname(tsConfigPath) });
+  const { errors, fileNames, options } = api.parseConfigFile(tsConfigPath);
+  const { operation } = api.createSnapshot({ createPrograms: [{ compilerOptions: { ...options, skipLibCheck: false }, rootFiles: fileNames }] });
+  const [program] = operation.createdPrograms;
 
-  const program = createProgram({
-    options,
-    rootNames: [...params.rootNames]
-  });
-
-  const allDiagnostics = getPreEmitDiagnostics(program);
-  const keptDiagnostics = allDiagnostics.filter((diagnostic) => shouldKeepDiagnosticByFile(diagnostic, params.shouldKeepFile) && (params.shouldKeepDiagnostic?.(diagnostic) ?? true));
-  const ignoredCount = allDiagnostics.length - keptDiagnostics.length;
+  const diagnostics = [
+    ...errors,
+    ...program.getProgramDiagnostics(),
+    ...program.getSyntacticDiagnostics(),
+    ...program.getGlobalDiagnostics(),
+    ...program.getSemanticDiagnostics(),
+    ...(options.declaration || options.composite ? program.getDeclarationDiagnostics() : [])
+  ];
+  const keptDiagnostics = diagnostics.filter(({ fileName }) => fileName === undefined || params.shouldKeepFile(toCanonical(fileName)));
+  const ignoredCount = diagnostics.length - keptDiagnostics.length;
 
   if (keptDiagnostics.length > 0) {
-    process.stdout.write(formatDiagnosticsWithColorAndContext(keptDiagnostics, FORMAT_HOST));
+    process.stdout.write(formatDiagnosticsWithColorAndContext(keptDiagnostics, api));
   }
 
   process.stdout.write(`Ignored ${String(ignoredCount)} diagnostic(s) outside the validated set.\n`);
 
   if (params.isVerbose && ignoredCount > 0) {
-    const ignoredDiagnostics = allDiagnostics.filter((diagnostic) => !keptDiagnostics.includes(diagnostic));
-    process.stdout.write(formatDiagnosticsWithColorAndContext(ignoredDiagnostics, FORMAT_HOST));
+    const ignoredDiagnostics = diagnostics.filter((diagnostic) => !keptDiagnostics.includes(diagnostic));
+    process.stdout.write(formatDiagnosticsWithColorAndContext(ignoredDiagnostics, api));
   }
 
-  return keptDiagnostics.every((diagnostic) => diagnostic.category !== DiagnosticCategory.Error);
+  return keptDiagnostics.length === 0;
 }
 
 /**
@@ -178,8 +174,4 @@ export function parseTsConfig(tsConfigPath: string): ParsedTsConfig {
 export function toCanonical(fileName: string): string {
   const normalized = fileName.replaceAll('\\', '/');
   return sys.useCaseSensitiveFileNames ? normalized : normalized.toLowerCase();
-}
-
-function shouldKeepDiagnosticByFile(diagnostic: Diagnostic, shouldKeepFile: (fileName: string) => boolean): boolean {
-  return !diagnostic.file || shouldKeepFile(toCanonical(diagnostic.file.fileName));
 }

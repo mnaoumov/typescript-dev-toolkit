@@ -67,9 +67,9 @@ import { parseTsConfig } from './check-project-types.ts';
 import { generate } from './code-generator.ts';
 import { readdirPosix } from './fs.ts';
 import { writeJson } from './json.ts';
+import { resolveNativeTscCommand } from './native-typescript.ts';
 import { npmRunOptional } from './npm-run.ts';
 import { editPackageJson } from './npm.ts';
-import { resolveToolCommand } from './package-manager.ts';
 import { RepoPaths } from './repo-paths.ts';
 import { execFromRoot } from './root.ts';
 
@@ -169,14 +169,14 @@ const REFERENCE_LIB_REG_EXP = /\/\/\/ <reference lib="(?<Lib>[^"]+)" \/>/gm;
 // A bare-specifier (non-relative) type-only import, e.g. `import type { Promisable } from 'type-fest';`.
 const BARE_TYPE_IMPORT_REG_EXP = /^import type (?<Clause>.+?) from '(?<Specifier>[^.'][^']*)';$/gm;
 
-// A bare-specifier (non-relative) inline import type node, e.g. `import("type-fest").Promisable`. Either quote: the
-// emit writes double quotes, while a hand-written declaration copied as is keeps the single quotes dprint writes.
+// A bare-specifier (non-relative) inline import type node, e.g. `import("type-fest").Promisable`. Either quote,
+// because the quotes an emitted declaration gets depend on the TypeScript version.
 const BARE_INLINE_IMPORT_TYPE_REG_EXP = /import\((?<Quote>["'])(?<Specifier>[^."'][^"']*)\k<Quote>\)/g;
 
 const STATIC_IMPORT_REG_EXP = /from '(?<ImportPath>.+?)\.ts';/gm;
 
-// Inline import-type nodes (`typeof import('./foo.ts')`) preserve the source quote style.
-// Hand-authored `.d.ts` files emit single quotes; tsc-generated declarations emit double quotes.
+// Inline import-type nodes (`typeof import('./foo.ts')`) come in either quote: TypeScript 6 wrote double ones where
+// TypeScript 7 keeps the quotes of the source.
 // Capture the quote and reuse it in the replacement so both styles are rewritten.
 const DYNAMIC_IMPORT_REG_EXP = /import\((?<Quote>['"])(?<ImportPath>.+?)\.ts\k<Quote>\)/gm;
 
@@ -297,7 +297,7 @@ export async function buildLibraryTypes(): Promise<void> {
     throw new Error(`src/${LIBRARY_REFERENCES_FILE_NAME}${RepoPaths.TsExtension} collides with the generated declaration of the same name.`);
   }
 
-  await execFromRoot([...resolveToolCommand({ tool: 'tsc' }), '--project', './tsconfig.types.json']);
+  await execFromRoot([...resolveNativeTscCommand(), '--project', './tsconfig.types.json']);
 
   const libraryFileName = existsSync(join(RepoPaths.Src, 'library.ts')) ? 'library' : 'index';
   const allLibs = await collectAllLibs();
