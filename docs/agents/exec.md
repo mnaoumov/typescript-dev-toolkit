@@ -1,6 +1,7 @@
 # `exec` and the Windows command line
 
 - **`exec` has three stream modes**: the default pipes stdin, stdout and stderr (printed unless `isQuiet`, and captured); `isInteractive: true` inherits all three and captures nothing; and `isInteractive: true` with `shouldCaptureStderr: true` inherits stdin and stdout but pipes stderr, which is printed and captured into the result and the failure message. The third is for a command that may prompt (npm's one-time password) and whose error output the caller must read, which used to need a hand-rolled `spawn`. `shouldCaptureStderr` alone changes nothing. `src/exec.integration.test.ts` runs it on a real child.
+- **The program of a Windows command line is quoted differently from its arguments.** `cmdEscapeCommandLine` turns every `"` into `^"`, which `cmd.exe` does not read as a quote, so a program path with a space (`process.execPath` under `C:\Program Files`) used to end at the space. A quoted program at the start of the line therefore keeps real quotes, with each `%` moved outside them as `"^%"`, because `%OS%` expands inside quotes and `^` escapes nothing there. Escaping the space as `^` instead finds the program, but the child then splits its own path into two arguments. `src/exec.integration.test.ts` runs `node` from such folders.
 
 ## L18. The Windows command-line budget is not 8191 — measure what you can, reserve for what you cannot
 

@@ -11,6 +11,7 @@ import {
 
 import {
   CliTaskResult,
+  cmdEscapeCommandLine as commandEscapeCommandLine,
   toCommandLine,
   wrapCliTask
 } from './cli-utils.ts';
@@ -58,6 +59,29 @@ describe('toCommandLine', () => {
     [['she said, "you had me at hello"'], String.raw`"she said, \"you had me at hello\""`]
   ])('should convert %j to %j', ($arguments: string[], expected: string) => {
     expect(toCommandLine($arguments)).toBe(expected);
+  });
+});
+
+describe('cmdEscapeCommandLine', () => {
+  it('should escape the metacharacters of a line with an unquoted program', () => {
+    expect(commandEscapeCommandLine('echo "a & b" (c) 100%')).toBe('echo ^"a ^& b^" ^(c^) 100^%');
+  });
+
+  it('should keep the quotes of a quoted program and escape its arguments', () => {
+    expect(commandEscapeCommandLine(String.raw`"C:\Program Files (x86)\a & b\node.exe" -p "1 & 2"`))
+      .toBe(String.raw`"C:\Program Files (x86)\a & b\node.exe" -p ^"1 ^& 2^"`);
+  });
+
+  it('should close the quotes of a quoted program around a percent sign', () => {
+    expect(commandEscapeCommandLine(String.raw`"C:\my %OS% dir\node.exe"`)).toBe(String.raw`"C:\my "^%"OS"^%" dir\node.exe"`);
+  });
+
+  it('should escape a lone argument, which starts with whitespace', () => {
+    expect(commandEscapeCommandLine(' "a & b"')).toBe(' ^"a ^& b^"');
+  });
+
+  it('should escape a leading quote that is never closed', () => {
+    expect(commandEscapeCommandLine('"a & b')).toBe('^"a ^& b');
   });
 });
 

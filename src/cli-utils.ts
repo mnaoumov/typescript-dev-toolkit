@@ -272,23 +272,40 @@ function posixQuote(argument: string): string {
 const CMD_META_RE = /[()%!^"<>&|]/g;
 
 /**
+ * Matches the quoted program that a command line starts with. A quote after leading whitespace is an argument:
+ * callers cost a single argument as ` "<argument>"`.
+ */
+const QUOTED_PROGRAM_RE = /^"[^"]*"/;
+
+/**
  * Escapes `cmd.exe` metacharacters with `^` so that `cmd.exe` passes them
  * through literally. This is necessary because `cmd.exe`'s `"` handling
  * differs from `CommandLineToArgvW` and cannot be relied upon.
+ *
+ * A quoted program at the start of the line keeps its quotes unescaped, because `cmd.exe` ends an unquoted
+ * program name at the first space, and `^"` opens no quoted section. Inside real quotes every special character is
+ * literal except `%`, which `^` escapes only outside them, so the quotes are closed around each `%`.
  *
  * Apply this to a command line string that will be executed via `cmd.exe`
  * (e.g., `spawn(cmd, [], { shell: true })` on Windows).
  *
  * @param commandLine - The already-quoted command line string.
- * @returns The string with all cmd metacharacters `^`-escaped.
+ * @returns The string with all cmd metacharacters escaped.
  */
 // eslint-disable-next-line unicorn/name-replacements -- `cmd` names Windows `cmd.exe`, not an abbreviation of `command`.
 export function cmdEscapeCommandLine(commandLine: string): string {
-  return replaceAll({
-    $string: commandLine,
+  const quotedProgram = QUOTED_PROGRAM_RE.exec(commandLine)?.[0] ?? '';
+  const escapedProgram = replaceAll({
+    $string: quotedProgram,
+    replacer: '"^%"',
+    searchValue: '%'
+  });
+  const escapedRest = replaceAll({
+    $string: commandLine.slice(quotedProgram.length),
     replacer: '^$&',
     searchValue: CMD_META_RE
   });
+  return escapedProgram + escapedRest;
 }
 
 /**
