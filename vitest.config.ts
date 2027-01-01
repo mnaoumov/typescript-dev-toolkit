@@ -17,9 +17,11 @@ const SLOW_TEST_FILES = [
   'src/docs-site/api-doc-*.test.ts',
   'src/docs-site/api-docs.test.ts',
   'src/docs-site/docs-snippets.test.ts',
+  'src/docs-site/og-image-renderer-hash.test.ts',
   'src/docs-site/og-image.test.ts',
   'src/docs-site/og-images*.test.ts',
   'src/library-build.test.ts',
+  'src/native-typescript.test.ts',
   'src/pack-smoke.test.ts'
 ];
 const SLOW_TEST_MAX_WORKERS = 2;
