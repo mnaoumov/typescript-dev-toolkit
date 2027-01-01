@@ -43,6 +43,7 @@ import {
   createSourceFile,
   flattenDiagnosticMessageText,
   getParsedCommandLineOfConfigFile,
+  JSDocParsingMode,
   ScriptKind,
   sys
 } from 'typescript';
@@ -395,7 +396,10 @@ function compileSnippets(params: CompileSnippetsParams): DocsSnippetProblem[] {
   };
   delete compilerOptions.tsBuildInfoFile;
 
-  const host = createCompilerHost(compilerOptions, true);
+  // Parsing is most of the time of this check, above all under V8 coverage, so it builds only what the diagnostics need:
+  // the binder sets the parent links anyway, and the JSDoc of a TypeScript file matters only where it can hold an error.
+  const host = createCompilerHost(compilerOptions);
+  host.jsDocParsingMode = JSDocParsingMode.ParseForTypeErrors;
   const originalGetSourceFile = host.getSourceFile.bind(host);
   const doesOriginalFileExist = host.fileExists.bind(host);
   const originalReadFile = host.readFile.bind(host);

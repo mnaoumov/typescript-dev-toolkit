@@ -5,18 +5,19 @@ import {
 } from 'vitest';
 
 import {
-  findDocsSnippetProblems,
-  formatDocsSnippetProblems
-} from '../src/docs-site/docs-snippets.ts';
-import {
   findOutdatedReferences,
   formatOutdatedReferences
 } from '../src/docs-site/outdated-references.ts';
+import { exec } from '../src/exec.ts';
 import { DOCS_SNIPPETS_PARAMS } from './docs-snippets-config.ts';
 
 describe('this package', () => {
   it('should compile every snippet of its guides', async () => {
-    expect(formatDocsSnippetProblems(await findDocsSnippetProblems(DOCS_SNIPPETS_PARAMS))).toBe('');
+    // In a process of its own, because V8 coverage, which a worker of this run collects, makes the parse of the program
+    // behind the check about five times as slow; see docs/agents/unit-tests.md.
+    // A failure rejects with the problems the script printed.
+    const check = exec([process.execPath, 'scripts/docs-check-snippets.ts'], { cwd: DOCS_SNIPPETS_PARAMS.rootDirectory, isQuiet: true });
+    await expect(check).resolves.toBeTypeOf('string');
   });
 
   it('should hold no outdated reference', async () => {
