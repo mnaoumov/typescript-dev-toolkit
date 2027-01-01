@@ -11,6 +11,7 @@ import {
   it
 } from 'vitest';
 
+import { TYPE_AWARE_PARSER_OPTIONS } from '../../test-helpers/type-aware-parser-options.ts';
 import { noUnsafeClassInstanceAssignment } from './no-unsafe-class-instance-assignment.ts';
 import { toRuleTesterModule } from './rule-tester-helper.ts';
 
@@ -20,9 +21,7 @@ RuleTester.it = it;
 
 const languageOptions = {
   parser,
-  parserOptions: {
-    projectService: { allowDefaultProject: ['*.ts'], defaultProject: 'tsconfig.eslint-test.json' }
-  }
+  parserOptions: TYPE_AWARE_PARSER_OPTIONS
 } satisfies Linter.Config['languageOptions'];
 
 const MIXIN_PRELUDE = `

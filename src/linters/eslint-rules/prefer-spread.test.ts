@@ -9,6 +9,7 @@ import {
   it
 } from 'vitest';
 
+import { TYPE_AWARE_PARSER_OPTIONS } from '../../test-helpers/type-aware-parser-options.ts';
 import { preferSpread } from './prefer-spread.ts';
 import { toRuleTesterModule } from './rule-tester-helper.ts';
 
@@ -25,9 +26,7 @@ const config = {
   files: ['**/*.ts'],
   languageOptions: {
     parser,
-    parserOptions: {
-      projectService: { allowDefaultProject: ['*.ts'], defaultProject: 'tsconfig.eslint-test.json' }
-    }
+    parserOptions: TYPE_AWARE_PARSER_OPTIONS
   },
   plugins: { toolkit: { rules: { 'prefer-spread': preferSpread } } },
   rules: { 'toolkit/prefer-spread': 'error' }

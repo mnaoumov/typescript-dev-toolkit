@@ -17,16 +17,18 @@ const SLOW_TEST_FILES = [
   'src/docs-site/api-doc-*.test.ts',
   'src/docs-site/api-docs.test.ts',
   'src/docs-site/docs-snippets.test.ts',
+  'src/docs-site/og-image-renderer-hash.test.ts',
   'src/docs-site/og-image.test.ts',
   'src/docs-site/og-images*.test.ts',
   'src/library-build.test.ts',
+  'src/native-typescript.test.ts',
   'src/pack-smoke.test.ts'
 ];
 const SLOW_TEST_MAX_WORKERS = 2;
 const SLOW_TEST_GROUP_ORDER = 1;
 
-// Every `@typescript-eslint/rule-tester` case builds a type-aware program, so these run one file at a time in a
-// shared worker; see docs/agents/unit-tests.md on why a timeout here is machine load rather than a broken rule.
+// The type-aware `@typescript-eslint/rule-tester` cases build programs, so these files run one at a time in a shared
+// worker; see docs/agents/unit-tests.md on the isolated root folder that keeps those programs small.
 const ESLINT_TYPECHECK_GROUP_ORDER = 2;
 const LOADED_MACHINE_TIMEOUT_IN_MILLISECONDS = 180_000;
 
