@@ -23,7 +23,17 @@ import {
 const RUNTIME_DEPENDENCY_FIELDS = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
 const DEV_DEPENDENCY_FIELDS = ['devDependencies'] as const;
 const SOURCE_FOLDER = 'src';
-// The folders under `src` the shared configuration counts as tests, and the conventional names for the same.
+
+/**
+ * The globs of the files {@link doesDependOnPackage} takes for tests. The shared configuration excludes the same files
+ * from its check of dev-only imports: otherwise a fix here would add an import which that check then reports.
+ */
+export const UNSHIPPED_TEST_GLOBS: readonly string[] = [
+  '**/*.@(spec|test).?([cm])[jt]s?(x)',
+  '**/@(__mocks__|__tests__|test-helpers)/**'
+];
+
+// What `UNSHIPPED_TEST_GLOBS` says, for a path in hand.
 const TEST_FOLDERS: ReadonlySet<string> = new Set(['__mocks__', '__tests__', 'test-helpers']);
 const TEST_FILE_REG_EXP = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
 
@@ -61,8 +71,8 @@ export function doesDependOnPackage(filename: string, packageName: string): bool
 
 /**
  * Checks whether a folder belongs to a package that is published for others to install: the nearest `package.json` at or
- * above the folder is not `private` and declares `files` or `exports`. A project that ships a bundle, such as an
- * Obsidian plugin, declares neither, and its `devDependencies` are part of the bundle.
+ * above the folder is not `private` and declares `files` or `exports`. An Obsidian plugin declares neither, and its
+ * `devDependencies` are part of the bundle it ships.
  *
  * @param folder - The folder to start the search from.
  * @returns `true` if the folder belongs to a published package; otherwise `false`.

@@ -211,14 +211,14 @@ describe('defineEslintConfigs', () => {
       });
       const messages = new Linter().verify(
         code,
-        [{ files: ['**/*.ts'], languageOptions: { parser }, plugins, settings }, ...ruleConfigs],
+        [{ files: ['**/*.ts', '**/*.tsx'], languageOptions: { parser }, plugins, settings }, ...ruleConfigs],
         { filename: resolve(path) }
       );
       return messages.map(({ message }) => message);
     }
 
-    it('should report a dev dependency in the shipped source of a published package', () => {
-      expect(lintFile('src/probe.ts', 'import dedent from \'dedent\';')).toEqual([
+    it.each(['src/probe.ts', 'src/probe.tsx', 'src/latest.ts'])('should report a dev dependency in the shipped source %s of a published package', (path) => {
+      expect(lintFile(path, 'import dedent from \'dedent\';')).toEqual([
         '\'dedent\' should be listed in the project\'s dependencies, not devDependencies.'
       ]);
     });
@@ -227,6 +227,11 @@ describe('defineEslintConfigs', () => {
       ['a dependency in the shipped source', 'src/probe.ts', 'import { Linter } from \'eslint\';'],
       ['a type of a dev dependency, which the build erases', 'src/probe.ts', 'import type dedent from \'dedent\';'],
       ['a dev dependency in a test', 'src/probe.test.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a JSX test', 'src/probe.test.tsx', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a spec', 'src/nested/probe.spec.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a nested test folder', 'src/nested/__tests__/probe.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a nested mock folder', 'src/nested/__mocks__/probe.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a nested folder of test helpers', 'src/nested/test-helpers/probe.ts', 'import dedent from \'dedent\';'],
       ['a dev dependency in a script', 'scripts/probe.ts', 'import dedent from \'dedent\';'],
       ['a dev dependency in a root configuration file', 'vitest.config.ts', 'import dedent from \'dedent\';']
     ])('should allow %s', (_name, path, code) => {
