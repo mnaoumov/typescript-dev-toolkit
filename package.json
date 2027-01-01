@@ -303,9 +303,9 @@
     "eslint-plugin-tsdoc": {
       "minimatch": "^11.0.10"
     },
-    "glob": "^15.0.20",
-    "js-yaml": "4.3.3",
-    "katex": "^0.19.6",
+    "glob": "^15.0.21",
+    "js-yaml": "4.4.0",
+    "katex": "^0.19.8",
     "smol-toml": "^1.9.1",
     "test-exclude": {
       "minimatch": "^11.0.10"
@@ -354,7 +354,7 @@
     "@astrojs/starlight": "^0.43.4",
     "@biomejs/biome": "^2.6.12",
     "@commitlint/cli": "^21.3.0",
-    "@mnaoumov/typescript-test-toolkit": "^1.2.0",
+    "@mnaoumov/typescript-test-toolkit": "^1.2.1",
     "@resvg/resvg-js": "^2.6.2",
     "@stryker-mutator/core": "^10.3.0",
     "@stryker-mutator/vitest-runner": "^10.3.0",
@@ -362,11 +362,11 @@
     "@types/mdast": "^4.0.4",
     "@types/semver": "^7.8.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "astro": "^7.5.5",
+    "astro": "^7.5.8",
     "better-typescript-lib": "^2.12.0",
     "czg": "^1.14.2",
     "dedent": "^1.7.2",
-    "eslint-plugin-jsdoc": "^65.12.0",
+    "eslint-plugin-jsdoc": "^65.12.2",
     "eslint-plugin-tsdoc": "^0.5.4",
     "husky": "^9.1.7",
     "jest": "^30.5.2",
