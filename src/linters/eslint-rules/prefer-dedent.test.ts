@@ -34,11 +34,31 @@ const IMPORT = 'import dedent from \'dedent\';\n';
 const fixtureRoot = mkdtempSync(join(tmpdir(), 'prefer-dedent-'));
 const dependentFolder = join(fixtureRoot, 'dependent');
 const independentFolder = join(fixtureRoot, 'independent');
-for (const folder of [dependentFolder, independentFolder]) {
+const publishedFolder = join(fixtureRoot, 'published');
+const publishedWithExportsFolder = join(fixtureRoot, 'published-with-exports');
+const publishedRuntimeFolder = join(fixtureRoot, 'published-runtime');
+const privateFolder = join(fixtureRoot, 'private');
+const bundledFolder = join(fixtureRoot, 'bundled');
+for (
+  const folder of [
+    dependentFolder,
+    independentFolder,
+    publishedFolder,
+    publishedWithExportsFolder,
+    publishedRuntimeFolder,
+    privateFolder,
+    bundledFolder
+  ]
+) {
   mkdirSync(folder, { recursive: true });
 }
 writeFileSync(join(dependentFolder, 'package.json'), '{ "dependencies": { "dedent": "^1.7.2" } }');
 writeFileSync(join(independentFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-dev-toolkit": "^15.0.0" } }');
+writeFileSync(join(publishedFolder, 'package.json'), '{ "devDependencies": { "dedent": "^1.0.0" }, "files": ["dist/"] }');
+writeFileSync(join(publishedWithExportsFolder, 'package.json'), '{ "devDependencies": { "dedent": "^1.0.0" }, "exports": "./dist/index.mjs" }');
+writeFileSync(join(publishedRuntimeFolder, 'package.json'), '{ "files": ["dist/"], "peerDependencies": { "dedent": "^1.0.0" } }');
+writeFileSync(join(privateFolder, 'package.json'), '{ "devDependencies": { "dedent": "^1.0.0" }, "files": ["dist/"], "private": true }');
+writeFileSync(join(bundledFolder, 'package.json'), '{ "devDependencies": { "dedent": "^1.0.0" }, "main": "main.js" }');
 
 afterAll(() => {
   rmSync(fixtureRoot, { force: true, recursive: true });
@@ -46,6 +66,21 @@ afterAll(() => {
 
 ruleTester.run('prefer-dedent', toRuleTesterModule(preferDedent), {
   invalid: [
+    ...([
+      [publishedRuntimeFolder, ['src', 'file.ts'], 'shipped source of a published package with a peer dependency'],
+      [publishedFolder, ['src', 'file.test.ts'], 'a test of a published package with a dev dependency'],
+      [publishedFolder, ['src', 'test-helpers', 'file.ts'], 'a test helper of a published package with a dev dependency'],
+      [publishedFolder, ['scripts', 'file.ts'], 'a script of a published package with a dev dependency'],
+      [publishedFolder, ['vitest.config.ts'], 'a root config file of a published package with a dev dependency'],
+      [privateFolder, ['src', 'file.ts'], 'the source of a private package with a dev dependency'],
+      [bundledFolder, ['src', 'file.ts'], 'the source of a package that only ships a bundle, with a dev dependency']
+    ] as const).map(([folder, path, name]) => ({
+      code: String.raw`const text = ['a', 'b'].join('\n');`,
+      errors: [{ messageId: MESSAGE_ID }],
+      filename: join(folder, ...path),
+      name,
+      output: `${IMPORT}const text = dedent\`\n  a\n  b\n\`;`
+    })),
     ...([
       [
         String.raw`const text = ['a', 'b'].join('\n');`,
@@ -177,6 +212,14 @@ ruleTester.run('prefer-dedent', toRuleTesterModule(preferDedent), {
     }))
   ],
   valid: [
+    ...([
+      [publishedFolder, 'the shipped source of a published package with a dev dependency only'],
+      [publishedWithExportsFolder, 'the shipped source of a package published through exports, with a dev dependency only']
+    ] as const).map(([folder, name]) => ({
+      code: String.raw`const text = ['a', 'b'].join('\n');`,
+      filename: join(folder, 'src', 'nested', 'file.ts'),
+      name
+    })),
     {
       code: String.raw`const text = ['a', 'b'].join('\n');`,
       filename: join(independentFolder, 'file.ts'),

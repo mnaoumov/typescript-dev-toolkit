@@ -41,6 +41,7 @@ import {
   IN_HOUSE_ESLINT_PLUGIN_NAME,
   inHouseEslintPlugin
 } from './eslint-rules/in-house-plugin.ts';
+import { isInPublishedPackage } from './eslint-rules/package-dependency.ts';
 import { CLAUDE_WORKTREES_IGNORE_GLOB } from './lint-ignores.ts';
 
 /**
@@ -507,7 +508,24 @@ function getImportXConfigs(context: EslintConfigContext): Linter.Config[] {
       rules: {
         'import-x/no-default-export': 'off'
       }
-    }
+    },
+    /*
+     * Installing a published package does not install its `devDependencies`, so an import of one in the shipped source
+     * fails for every user, while the lint, the type check and the tests of the package itself stay green. The rule
+     * allows them by default. A project that ships a bundle keeps that default, because its bundle holds them.
+     * `scriptFiles` is no exception here: a tooling package lists its whole `src` there, and ships it.
+     */
+    ...(isInPublishedPackage(process.cwd())
+      ? [
+        {
+          files: context.sourceFiles,
+          ignores: context.testFiles,
+          rules: {
+            'import-x/no-extraneous-dependencies': ['error', { devDependencies: false }]
+          }
+        } satisfies Linter.Config
+      ]
+      : [])
   ]);
 }
 
