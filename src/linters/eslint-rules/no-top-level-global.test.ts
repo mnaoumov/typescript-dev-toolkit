@@ -21,6 +21,7 @@ import {
   it
 } from 'vitest';
 
+import { TYPE_AWARE_PARSER_OPTIONS } from '../../test-helpers/type-aware-parser-options.ts';
 import {
   noTopLevelGlobal,
   toGlobalNamespaceName,
@@ -179,9 +180,7 @@ const HOST_GLOBALS_REFERENCE = `/// <reference path="${hostGlobalsDeclarationPat
 new RuleTester({
   languageOptions: {
     parser,
-    parserOptions: {
-      projectService: { allowDefaultProject: ['*.ts'], defaultProject: 'tsconfig.eslint-test.json' }
-    }
+    parserOptions: TYPE_AWARE_PARSER_OPTIONS
   }
 }).run('no-top-level-global with type information', toRuleTesterModule(noTopLevelGlobal), {
   invalid: [

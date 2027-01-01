@@ -25,8 +25,8 @@ const SLOW_TEST_FILES = [
 const SLOW_TEST_MAX_WORKERS = 2;
 const SLOW_TEST_GROUP_ORDER = 1;
 
-// Every `@typescript-eslint/rule-tester` case builds a type-aware program, so these run one file at a time in a
-// shared worker; see docs/agents/unit-tests.md on why a timeout here is machine load rather than a broken rule.
+// The type-aware `@typescript-eslint/rule-tester` cases build programs, so these files run one at a time in a shared
+// worker; see docs/agents/unit-tests.md on the isolated root folder that keeps those programs small.
 const ESLINT_TYPECHECK_GROUP_ORDER = 2;
 const LOADED_MACHINE_TIMEOUT_IN_MILLISECONDS = 180_000;
 

@@ -5,6 +5,7 @@ import {
   it
 } from 'vitest';
 
+import { TYPE_AWARE_PARSER_OPTIONS } from '../../test-helpers/type-aware-parser-options.ts';
 import {
   MESSAGE_ID,
   noAsyncCallbackToUnsafeReturn
@@ -17,12 +18,7 @@ RuleTester.it = it;
 
 const ruleTester = new RuleTester({
   languageOptions: {
-    parserOptions: {
-      projectService: {
-        allowDefaultProject: ['*.ts'],
-        defaultProject: 'tsconfig.eslint-test.json'
-      }
-    }
+    parserOptions: TYPE_AWARE_PARSER_OPTIONS
   }
 });
 
