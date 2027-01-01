@@ -17,6 +17,7 @@ import {
   assertReleasePreflight,
   getReleasePreflightProblems,
   getReleaseScriptProblem,
+  getToolingProblems,
   parseGitHubRemoteSlug
 } from './release-preflight.ts';
 
@@ -538,6 +539,47 @@ describe('getReleasePreflightProblems installed lock check', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(noop);
     const problems = await getReleasePreflightProblems({ newVersion: '1.0.1', shouldCheckRemote: false, shouldCheckToolkits: false });
     expect(problems.map((problem) => problem.problem.split(' (', 1)[0])).toEqual(['1 installed package(s) differ from `package-lock.json`']);
+    warnSpy.mockRestore();
+  });
+});
+
+describe('getToolingProblems', () => {
+  const A = '@mnaoumov/a-toolkit';
+  const B = '@mnaoumov/b-toolkit';
+  const DRIFT: InstalledLockDrift = { installedVersion: '1.0.0', isInstalled: true, key: 'node_modules/p', lockedVersion: '1.0.1' };
+  const PACKAGE_JSON: PackageJson = { devDependencies: { [A]: '^1.0.0', [B]: '^1.0.0' }, name: 'consumer' };
+
+  it('should pass current tooling, asking the registry only and no git', async () => {
+    const commands = playRepo({ installedVersions: { [A]: '1.2.1', [B]: '1.0.0' }, packageJson: PACKAGE_JSON, publishedVersions: { [A]: '1.2.1', [B]: '1.0.0' } });
+    await expect(getToolingProblems()).resolves.toEqual([]);
+    expect(commands).toEqual([`npm view ${A} version`, `npm view ${B} version`]);
+  });
+
+  it('should report a differing node_modules, then a stale toolkit', async () => {
+    playRepo({
+      installedLockDrifts: [DRIFT],
+      installedVersions: { [A]: '1.2.0', [B]: '1.0.0' },
+      packageJson: PACKAGE_JSON,
+      publishedVersions: { [A]: '1.2.1', [B]: '1.0.0' }
+    });
+    const problems = await getToolingProblems();
+    expect(problems.map((problem) => problem.problem)).toEqual([
+      expect.stringContaining('1 installed package(s) differ from `package-lock.json`'),
+      expect.stringContaining(`${A} 1.2.0 is installed, but 1.2.1 is published`)
+    ]);
+  });
+
+  it('should not report a toolkit held back by the range of another', async () => {
+    playRepo({
+      installedManifests: { [B]: { peerDependencies: { [A]: '^1.0.0' } } },
+      installedVersions: { [A]: '1.2.0', [B]: '1.0.0' },
+      packageJson: PACKAGE_JSON,
+      publishedVersionLists: { [A]: '["1.2.0","2.0.0"]' },
+      publishedVersions: { [A]: '2.0.0', [B]: '1.0.0' }
+    });
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(noop);
+    await expect(getToolingProblems()).resolves.toEqual([]);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining(`${A} 2.0.0 is published, but ${B} 1.0.0 declares ${A} ^1.0.0`));
     warnSpy.mockRestore();
   });
 });

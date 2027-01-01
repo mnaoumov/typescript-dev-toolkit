@@ -13,6 +13,7 @@ const INTEGRATION_TEST_FILES = 'src/**/*.integration.test.ts';
 const SLOW_TEST_FILES = [
   'src/bundlers/esbuild-impl/preprocess-plugin.test.ts',
   'src/bundlers/esbuild-impl/svelte-preprocessor.test.ts',
+  'src/check-project-types.test.ts',
   'src/docs-site/api-doc-*.test.ts',
   'src/docs-site/api-docs.test.ts',
   'src/docs-site/docs-snippets.test.ts',

@@ -29,6 +29,9 @@
  *
  * All problems are collected and reported together, each with its fix, so one run says everything that is wrong.
  *
+ * The last two need no version and no git, so the `check-toolkits` command runs them alone ({@link getToolingProblems}),
+ * before a release is dispatched to CI.
+ *
  * The checks were re-implemented after the release preflight of `obsidian-plugin-dev-kit`, which ran the same set.
  */
 
@@ -210,7 +213,7 @@ export async function getReleasePreflightProblems(params: GetReleasePreflightPro
   }
 
   if (shouldCheckToolkits) {
-    await addToolkitProblems(problems);
+    problems.push(...(await getOutdatedToolkitProblems()));
   } else {
     console.warn('--no-toolkit-check: the installed @mnaoumov toolkits were not compared with the npm registry, so this release may ship on an outdated toolkit.');
   }
@@ -240,6 +243,21 @@ export function getReleaseScriptProblem(packageJson: PackageJson): null | Releas
       : `rename the \`version\` script in \`package.json\` to \`release\` (\`"release": "${versionScript}"\`), and release with \`npm run release\`.`,
     problem: '`package.json` still has a `version` script: npm runs it as a lifecycle hook of `npm version`, and the release entry is `release`.'
   };
+}
+
+/**
+ * Collects the preflight problems of the installed tooling alone: a `node_modules` that differs from
+ * `package-lock.json`, and every declared `@mnaoumov/*-toolkit` package behind the published one.
+ *
+ * These need neither a version nor git, so they can be asked before a release is dispatched to CI, where the preflight
+ * itself runs only after the test suites. The lock is part of it because CI installs from the lock: a current toolkit
+ * in `node_modules` says nothing about that run while the lock still holds the old one.
+ *
+ * @returns A {@link Promise} that resolves to every problem found, in the order they are reported.
+ */
+export async function getToolingProblems(): Promise<ReleasePreflightProblem[]> {
+  const installedLockProblem = await getInstalledLockProblem();
+  return [...(installedLockProblem ? [installedLockProblem] : []), ...(await getOutdatedToolkitProblems())];
 }
 
 /**
@@ -306,24 +324,6 @@ async function addRemoteTagProblems(newVersion: string, problems: ReleasePreflig
       fix: 'a published tag is never moved or deleted; pick a version above the latest tag.',
       problem: `The tag ${newVersion} already exists on origin.`
     });
-  }
-}
-
-async function addToolkitProblems(problems: ReleasePreflightProblem[]): Promise<void> {
-  const packageJson = await readPackageJson();
-  const declaredNames = new Set([
-    ...Object.keys(packageJson.dependencies ?? {}),
-    ...Object.keys(packageJson.devDependencies ?? {}),
-    ...Object.keys(packageJson.optionalDependencies ?? {}),
-    ...Object.keys(packageJson.peerDependencies ?? {})
-  ]);
-  // The toolkit's own repository builds itself from its sources, so it has no installed copy of itself to be behind.
-  const toolkitNames = [...declaredNames].filter((name) => TOOLKIT_PACKAGE_NAME_REG_EXP.test(name) && name !== packageJson.name).sort();
-  for (const name of toolkitNames) {
-    const problem = await getToolkitProblem(name, declaredNames);
-    if (problem) {
-      problems.push(problem);
-    }
   }
 }
 
@@ -423,6 +423,27 @@ async function getInstalledLockProblem(): Promise<null | ReleasePreflightProblem
     problem: `${String(drifts.length)} installed package(s) differ from \`package-lock.json\` (${shown.join('; ')}), so the release would be built `
       + 'from a tree nobody rebuilding the tag with `npm ci` gets, and its assets could not be reproduced.'
   };
+}
+
+async function getOutdatedToolkitProblems(): Promise<ReleasePreflightProblem[]> {
+  const problems: ReleasePreflightProblem[] = [];
+  const packageJson = await readPackageJson();
+  const declaredNames = new Set([
+    ...Object.keys(packageJson.dependencies ?? {}),
+    ...Object.keys(packageJson.devDependencies ?? {}),
+    ...Object.keys(packageJson.optionalDependencies ?? {}),
+    ...Object.keys(packageJson.peerDependencies ?? {})
+  ]);
+  // The toolkit's own repository builds itself from its sources, so it has no installed copy of itself to be behind.
+  const toolkitNames = [...declaredNames].filter((name) => TOOLKIT_PACKAGE_NAME_REG_EXP.test(name) && name !== packageJson.name).sort();
+  for (const name of toolkitNames) {
+    const problem = await getToolkitProblem(name, declaredNames);
+    if (problem) {
+      problems.push(problem);
+    }
+  }
+
+  return problems;
 }
 
 async function getToolkitProblem(name: string, declaredNames: ReadonlySet<string>): Promise<null | ReleasePreflightProblem> {
@@ -563,8 +584,8 @@ function toRemoteTrackingRef(branch: string): string {
 
 function toUncheckedToolkitProblem(name: string, reason: string): ReleasePreflightProblem {
   return {
-    fix: 'check the network and your access to the npm registry, then release again. For an offline hotfix only, pass `--no-toolkit-check`, '
-      + 'which skips this check.',
+    fix: 'check the network and your access to the npm registry, then release again. For an offline hotfix only, pass `--no-toolkit-check` '
+      + 'to the release, which skips this check.',
     problem: `Could not check whether ${name} is current: asking the npm registry for its latest version failed: ${reason}`
   };
 }

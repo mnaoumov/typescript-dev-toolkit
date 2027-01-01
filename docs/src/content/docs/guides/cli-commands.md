@@ -496,7 +496,17 @@ Rewrites the published sections of `CHANGELOG.md` into the grouped layout that `
 
 Lint the result before committing it (`npm run lint:md` and `npm run spellcheck`): an issue title is user-written text. Then run `--sync-releases --write`, so the releases carry whatever `npm run lint:md:fix` changed.
 
-`--help` (or `-h`) prints the usage and exits `0` without reading anything, whatever else is passed. So does `sync-upstreams --help`.
+`--help` (or `-h`) prints the usage and exits `0` without reading anything, whatever else is passed. So do `sync-upstreams --help` and `check-toolkits --help`.
+
+### Check the toolkits
+
+```bash
+npx --no check-toolkits
+```
+
+Asks, in seconds, what the release preflight asks about the installed tooling: whether `node_modules` matches `package-lock.json`, and whether every declared `@mnaoumov/*-toolkit` package is the newest version the project can take. A toolkit held back by the range of another installed package passes with a warning, as it does in the release. It exits `1` and names each problem with its fix, also when the registry cannot be asked.
+
+Run it right before you dispatch a release to CI. There the preflight runs only after the test suites, so a toolkit published since your last dependency update would fail the run at its end. `--no` keeps `npx` from fetching another package when the installed toolkit is too old to have the command.
 
 ### Sync upstreams
 
