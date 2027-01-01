@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 19.1.0
+
+This release has 1 new feature and 1 fix. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
+
+### New
+
+- **release:** check for an outdated toolkit before a release is dispatched
+
+### Fixed
+
+- **eslint:** keep dev-only imports out of published source
+
 ## 19.0.1
 
 This release has 2 fixes.
