@@ -3,6 +3,17 @@ import type { ESLint } from 'eslint';
 import { ensureNonNullable } from '@mnaoumov/typescript-lib/type-guards';
 import { Linter } from 'eslint';
 import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import {
+  join,
+  resolve
+} from 'node:path';
+import { parser } from 'typescript-eslint';
+import {
   describe,
   expect,
   it,
@@ -177,6 +188,66 @@ describe('defineEslintConfigs', () => {
       'import { App } from \'obsidian\';'
     ])('should keep %s', (code) => {
       expect(fixNodeImports(code)).toBe(code);
+    });
+  });
+
+  describe('import-x/no-extraneous-dependencies', () => {
+    const RULE_NAME = 'import-x/no-extraneous-dependencies';
+
+    /**
+     * Lints a file of this package, which is published, with the shared configuration's own entries of the rule.
+     *
+     * @param path - The file's path relative to the root of this package.
+     * @param code - The code of the file.
+     * @returns The messages of the rule.
+     */
+    function lintFile(path: string, code: string): string[] {
+      const configs = defineEslintConfigs();
+      const plugins = ensureNonNullable(getRegisteredPlugins(configs).find((registeredPlugins) => 'import-x' in registeredPlugins));
+      const settings = ensureNonNullable(configs.find((config) => config.settings?.['import-x/resolver-next'] !== undefined)?.settings);
+      const ruleConfigs = configs.flatMap(({ files = [], ignores = [], rules }): Linter.Config[] => {
+        const ruleEntry = rules?.[RULE_NAME];
+        return ruleEntry === undefined ? [] : [{ files, ignores, rules: { [RULE_NAME]: ruleEntry } }];
+      });
+      const messages = new Linter().verify(
+        code,
+        [{ files: ['**/*.ts', '**/*.tsx'], languageOptions: { parser }, plugins, settings }, ...ruleConfigs],
+        { filename: resolve(path) }
+      );
+      return messages.map(({ message }) => message);
+    }
+
+    it.each(['src/probe.ts', 'src/probe.tsx', 'src/latest.ts'])('should report a dev dependency in the shipped source %s of a published package', (path) => {
+      expect(lintFile(path, 'import dedent from \'dedent\';')).toEqual([
+        '\'dedent\' should be listed in the project\'s dependencies, not devDependencies.'
+      ]);
+    });
+
+    it.each([
+      ['a dependency in the shipped source', 'src/probe.ts', 'import { Linter } from \'eslint\';'],
+      ['a type of a dev dependency, which the build erases', 'src/probe.ts', 'import type dedent from \'dedent\';'],
+      ['a dev dependency in a test', 'src/probe.test.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a JSX test', 'src/probe.test.tsx', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a spec', 'src/nested/probe.spec.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a nested test folder', 'src/nested/__tests__/probe.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a nested mock folder', 'src/nested/__mocks__/probe.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a nested folder of test helpers', 'src/nested/test-helpers/probe.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a script', 'scripts/probe.ts', 'import dedent from \'dedent\';'],
+      ['a dev dependency in a root configuration file', 'vitest.config.ts', 'import dedent from \'dedent\';']
+    ])('should allow %s', (_name, path, code) => {
+      expect(lintFile(path, code)).toEqual([]);
+    });
+
+    it('should allow dev dependencies everywhere in a project that ships a bundle', () => {
+      const folder = mkdtempSync(join(tmpdir(), 'eslint-config-'));
+      writeFileSync(join(folder, 'package.json'), '{ "devDependencies": { "dedent": "^1.0.0" }, "main": "main.js" }');
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(folder);
+      try {
+        expect(findRuleEntry(defineEslintConfigs(), RULE_NAME)).toBe('error');
+      } finally {
+        cwdSpy.mockRestore();
+        rmSync(folder, { force: true, recursive: true });
+      }
     });
   });
 

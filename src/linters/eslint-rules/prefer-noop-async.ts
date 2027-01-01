@@ -11,7 +11,9 @@
  *
  * A file with no such import is reported only when the nearest `package.json` declares
  * `@mnaoumov/typescript-lib`, because the added import would otherwise fail
- * `import-x/no-extraneous-dependencies` in a project that does not depend on it.
+ * `import-x/no-extraneous-dependencies` in a project that does not depend on it. In the
+ * shipped source of a published package `devDependencies` do not count, because its users
+ * could not resolve the import.
  *
  * The `ignoreInsideCallsTo` option names functions whose callback arguments are serialized and run elsewhere (an
  * Obsidian test's `evalInObsidian`), where the module's imports are not in scope. A call inside a function nested in

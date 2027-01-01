@@ -38,7 +38,25 @@ const independentFolder = join(fixtureRoot, 'independent');
 const malformedFolder = join(fixtureRoot, 'malformed');
 const nullFolder = join(fixtureRoot, 'null');
 const stringFieldFolder = join(fixtureRoot, 'string-field');
-for (const folder of [dependentFolder, independentFolder, malformedFolder, nullFolder, stringFieldFolder]) {
+const publishedFolder = join(fixtureRoot, 'published');
+const publishedWithExportsFolder = join(fixtureRoot, 'published-with-exports');
+const publishedRuntimeFolder = join(fixtureRoot, 'published-runtime');
+const privateFolder = join(fixtureRoot, 'private');
+const bundledFolder = join(fixtureRoot, 'bundled');
+for (
+  const folder of [
+    dependentFolder,
+    independentFolder,
+    malformedFolder,
+    nullFolder,
+    stringFieldFolder,
+    publishedFolder,
+    publishedWithExportsFolder,
+    publishedRuntimeFolder,
+    privateFolder,
+    bundledFolder
+  ]
+) {
   mkdirSync(folder, { recursive: true });
 }
 writeFileSync(join(dependentFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-lib": "^4.0.0" } }');
@@ -46,6 +64,11 @@ writeFileSync(join(independentFolder, 'package.json'), '{ "dependencies": { "@mn
 writeFileSync(join(malformedFolder, 'package.json'), '{ not json');
 writeFileSync(join(nullFolder, 'package.json'), 'null');
 writeFileSync(join(stringFieldFolder, 'package.json'), '{ "dependencies": "@mnaoumov/typescript-lib" }');
+writeFileSync(join(publishedFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-lib": "^1.0.0" }, "files": ["dist/"] }');
+writeFileSync(join(publishedWithExportsFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-lib": "^1.0.0" }, "exports": "./dist/index.mjs" }');
+writeFileSync(join(publishedRuntimeFolder, 'package.json'), '{ "files": ["dist/"], "peerDependencies": { "@mnaoumov/typescript-lib": "^1.0.0" } }');
+writeFileSync(join(privateFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-lib": "^1.0.0" }, "files": ["dist/"], "private": true }');
+writeFileSync(join(bundledFolder, 'package.json'), '{ "devDependencies": { "@mnaoumov/typescript-lib": "^1.0.0" }, "main": "main.js" }');
 
 afterAll(() => {
   rmSync(fixtureRoot, { force: true, recursive: true });
@@ -53,6 +76,21 @@ afterAll(() => {
 
 ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
   invalid: [
+    ...([
+      [publishedRuntimeFolder, ['src', 'file.ts'], 'shipped source of a published package with a peer dependency'],
+      [publishedFolder, ['src', 'file.test.ts'], 'a test of a published package with a dev dependency'],
+      [publishedFolder, ['src', 'test-helpers', 'file.ts'], 'a test helper of a published package with a dev dependency'],
+      [publishedFolder, ['scripts', 'file.ts'], 'a script of a published package with a dev dependency'],
+      [publishedFolder, ['vitest.config.ts'], 'a root config file of a published package with a dev dependency'],
+      [privateFolder, ['src', 'file.ts'], 'the source of a private package with a dev dependency'],
+      [bundledFolder, ['src', 'file.ts'], 'the source of a package that only ships a bundle, with a dev dependency']
+    ] as const).map(([folder, path, name]) => ({
+      code: 'await Promise.resolve();',
+      errors: [{ messageId: MESSAGE_ID }],
+      filename: join(folder, ...path),
+      name,
+      output: `${NOOP_ASYNC_IMPORT}await noopAsync();`
+    })),
     ...([
       [
         '\'use client\'; await Promise.resolve();',
@@ -187,6 +225,14 @@ ruleTester.run('prefer-noop-async', toRuleTesterModule(preferNoopAsync), {
     }))
   ],
   valid: [
+    ...([
+      [publishedFolder, 'the shipped source of a published package with a dev dependency only'],
+      [publishedWithExportsFolder, 'the shipped source of a package published through exports, with a dev dependency only']
+    ] as const).map(([folder, name]) => ({
+      code: 'await Promise.resolve();',
+      filename: join(folder, 'src', 'nested', 'file.ts'),
+      name
+    })),
     {
       code: 'await noopAsync();',
       name: 'already using noopAsync()'
