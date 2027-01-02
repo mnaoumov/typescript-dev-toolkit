@@ -23,8 +23,10 @@ const NO_ANSWER_STATUS = '0';
 /**
  * The statuses that, on a given host, say nothing about whether the link is right, so a run failing only on them warns.
  *
- * - `forum.obsidian.md` → `0`, `500`: while the forum is down it drops connections or answers every page, a right one
- *   included, with an empty `500`. A missing topic or page answers `404` while it is up.
+ * Both link checks read it: the markdown one, which runs `linkinator`, and the built documentation site's.
+ *
+ * - `forum.obsidian.md` → `0`, `500`, `502`, `503`, `504`: while the forum is down it drops connections or answers every
+ *   page, a right one included, with a `503` or an empty `500`. A missing topic or page answers `404` while it is up.
  * - `img.shields.io` → `0`: a badge URL is generated from a template, so a host that does not answer at all (a timeout,
  *   a reset, a DNS failure) says nothing about the link. A badge with a wrong path still gets a real `404`.
  * - `github.com` → `403`, `429`: GitHub throttles unauthenticated page fetches from CI runner addresses with a `403`
@@ -32,7 +34,7 @@ const NO_ANSWER_STATUS = '0';
  *   which stays an error, as a private one does to an unauthenticated request.
  */
 export const TOLERATED_STATUSES_BY_HOST: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ['forum.obsidian.md', new Set(['500', NO_ANSWER_STATUS])],
+  ['forum.obsidian.md', new Set(['500', '502', '503', '504', NO_ANSWER_STATUS])],
   ['github.com', new Set(['403', '429'])],
   ['img.shields.io', new Set([NO_ANSWER_STATUS])]
 ]);
@@ -113,6 +115,17 @@ export function getUnansweredBadgeLinksOnlyFailure(result: ExecResult): Linkinat
   return getLinksOnlyFailure(result, (link) => isToleratedLink(link) && BADGE_HOSTS.has(new URL(link.url).hostname));
 }
 
+/**
+ * Checks whether a broken link's status says nothing about the link, because {@link TOLERATED_STATUSES_BY_HOST} lists it
+ * for the link's host.
+ *
+ * @param link - The broken link.
+ * @returns Whether the link is tolerated.
+ */
+export function isToleratedLink(link: LinkinatorBrokenLink): boolean {
+  return URL.canParse(link.url) && (TOLERATED_STATUSES_BY_HOST.get(new URL(link.url).hostname)?.has(link.status) ?? false);
+}
+
 function getLinksOnlyFailure(result: ExecResult, isTolerated: (link: LinkinatorBrokenLink) => boolean): LinkinatorBrokenLink[] | null {
   if (result.exitCode !== LINKINATOR_BROKEN_LINKS_EXIT_CODE || result.exitSignal !== null) {
     return null;
@@ -122,8 +135,4 @@ function getLinksOnlyFailure(result: ExecResult, isTolerated: (link: LinkinatorB
     return null;
   }
   return brokenLinks.every((link) => isTolerated(link)) ? brokenLinks : null;
-}
-
-function isToleratedLink(link: LinkinatorBrokenLink): boolean {
-  return URL.canParse(link.url) && (TOLERATED_STATUSES_BY_HOST.get(new URL(link.url).hostname)?.has(link.status) ?? false);
 }

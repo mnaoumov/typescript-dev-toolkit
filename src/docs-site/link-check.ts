@@ -28,6 +28,7 @@ import {
   findLinkCheckSkipEntry,
   getLinkCheckSkipWarningsForLinks
 } from '../link-check-skip.ts';
+import { isToleratedLink } from '../linters/linkinator-result.ts';
 
 // A quoted value may hold a raw `<` or `>` (Expressive Code's `data-code` does), so a tag ends only at a `>` outside quotes.
 const ATTRIBUTES_PATTERN = '[^"\'>]*(?:(?:"[^"]*"|\'[^\']*\')[^"\'>]*)*';
@@ -112,10 +113,10 @@ export interface BrokenLink {
  */
 export interface CollectBrokenExternalLinksOptions {
   /**
-   * Receives each external link whose last answer was an HTTP `408` or `429` once its retries are spent, and each one
-   * that answered with a bot challenge. Such a link is not reported as broken: the server timed out, rate-limited or
-   * challenged the checker, which says nothing about whether the link exists. Defaults to printing the link with
-   * `console.warn`.
+   * Receives each external link whose last answer was an HTTP `408` or `429` once its retries are spent, each one that
+   * answered with a bot challenge, and each one whose last status `TOLERATED_STATUSES_BY_HOST` lists for its host. Such a
+   * link is not reported as broken: the server timed out, rate-limited or challenged the checker, or is down, which says
+   * nothing about whether the link exists. Defaults to printing the link with `console.warn`.
    */
   readonly onWarning?: (warning: BrokenLink) => void;
 
@@ -297,7 +298,8 @@ export function applyLinkCheckSkip(targets: Map<string, string>, entries: readon
  * @param concurrency - The maximum number of in-flight probes.
  * @param options - The per-host cap and the retry policy.
  * @returns Every external URL that did not return HTTP `200`, in the map's iteration order, except one whose last answer
- *   was a `408`, a `429` or a bot challenge, which goes to {@link CollectBrokenExternalLinksOptions.onWarning} instead.
+ *   was a `408`, a `429`, a bot challenge or a status tolerated for its host, which goes to
+ *   {@link CollectBrokenExternalLinksOptions.onWarning} instead.
  */
 export async function collectBrokenExternalLinks(
   targets: Map<string, string>,
@@ -330,7 +332,7 @@ export async function collectBrokenExternalLinks(
         const { isBotChallenge = false, status: httpStatus } = await probeWithRetry(url, fetchUrlStatus, options.retry ?? {});
         if (httpStatus !== HTTP_OK_STATUS) {
           const brokenLink: BrokenLink = { httpStatus, ...(isBotChallenge && { isBotChallenge }), pageUrl, reason: 'external-error', targetUrl: url };
-          if (isBotChallenge || isUnverifiableStatus(httpStatus)) {
+          if (isBotChallenge || isUnverifiableStatus(httpStatus) || isToleratedLink({ status: String(httpStatus), url })) {
             onWarning(brokenLink);
           } else {
             results[index] = brokenLink;
