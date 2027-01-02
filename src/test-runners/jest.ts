@@ -16,8 +16,10 @@ import {
   execFromRoot,
   resolvePathFromRootSafe
 } from '../root.ts';
+import { SharedConfigFile } from '../shared-config-files.ts';
 import { assertNoOwnedArguments } from './forwarded-arguments.ts';
 import { isEsmPackage } from './jest-config.ts';
+import { runToCompletion } from './run-to-completion.ts';
 
 const FULL_COVERAGE_IN_PERCENTS = 100;
 const OWNED_OPTIONS: readonly OwnedOption[] = [
@@ -94,6 +96,21 @@ export interface TestOptions {
 export type TestWatchOptions = TestOptions;
 
 /**
+ * What every jest invocation shares.
+ */
+interface JestInvocation {
+  /**
+   * The environment variables to add for jest.
+   */
+  readonly env: NodeJS.ProcessEnv;
+
+  /**
+   * The arguments of the `jest` command.
+   */
+  readonly runArguments: string[];
+}
+
+/**
  * Says whether the project configures jest.
  *
  * @returns Whether a jest configuration file, or a `jest` key in `package.json`, exists at the project root.
@@ -116,6 +133,7 @@ export async function hasJestConfig(): Promise<boolean> {
  *
  * @param options - The options for the test.
  * @returns A {@link Promise} that resolves when the tests have completed.
+ * @throws If a test fails, or if `jest` exits with `0` before the run reached its end.
  */
 export async function test(options: TestOptions = {}): Promise<void> {
   await runJest([], options);
@@ -126,6 +144,7 @@ export async function test(options: TestOptions = {}): Promise<void> {
  *
  * @param options - Optional coverage configuration.
  * @returns A {@link Promise} that resolves when the tests have completed.
+ * @throws If a test or a threshold fails, or if `jest` exits with `0` before the run reached its end.
  */
 export async function testCoverage(options: TestCoverageOptions = {}): Promise<void> {
   const threshold = options.minCoverageInPercents ?? FULL_COVERAGE_IN_PERCENTS;
@@ -148,7 +167,9 @@ export async function testCoverage(options: TestCoverageOptions = {}): Promise<v
  * @returns A {@link Promise} that resolves when the watcher exits.
  */
 export async function testWatch(options: TestWatchOptions = {}): Promise<void> {
-  await runJest(['--watch'], options, true);
+  // The watch mode reads keys, so jest gets the terminal.
+  const { env, runArguments } = buildJestInvocation(['--watch'], options);
+  await execFromRoot([...resolveToolCommand({ tool: 'jest' }), ...runArguments], { env, isInteractive: true });
 }
 
 /**
@@ -167,21 +188,33 @@ function addExperimentalVmModulesFlag(nodeOptions = ''): string {
 }
 
 /**
- * Runs the jest CLI from the project root.
+ * Resolves what every jest invocation shares.
  *
  * @param runArguments - The arguments that select what jest does.
  * @param options - The {@link TestOptions}.
- * @param isInteractive - Whether jest gets the terminal, as its watch mode needs to read keys.
- * @returns A {@link Promise} that resolves when jest exits.
+ * @returns The {@link JestInvocation}.
  */
-async function runJest(runArguments: string[], options: TestOptions, isInteractive = false): Promise<void> {
+function buildJestInvocation(runArguments: readonly string[], options: TestOptions): JestInvocation {
   const { additionalArguments = [], esm = isEsmPackage(), projects = [] } = options;
   assertNoOwnedArguments({ forwardedArguments: additionalArguments, ownedOptions: OWNED_OPTIONS, runnerName: 'jest' });
   const projectArguments = projects.length > 0 ? ['--selectProjects', ...projects] : [];
-  const env = esm ? { NODE_OPTIONS: addExperimentalVmModulesFlag(process.env['NODE_OPTIONS']) } : {};
+  return {
+    env: esm ? { NODE_OPTIONS: addExperimentalVmModulesFlag(process.env['NODE_OPTIONS']) } : {},
+    runArguments: [...runArguments, ...projectArguments, ...additionalArguments]
+  };
+}
 
-  await execFromRoot([...resolveToolCommand({ tool: 'jest' }), ...runArguments, ...projectArguments, ...additionalArguments], {
-    env,
-    isInteractive
+/**
+ * Runs jest once from the project root and checks that the run reached its end.
+ *
+ * @param runArguments - The arguments that select what jest does.
+ * @param options - The {@link TestOptions}.
+ * @returns A {@link Promise} that resolves when the run has completed.
+ */
+async function runJest(runArguments: readonly string[], options: TestOptions): Promise<void> {
+  await runToCompletion({
+    ...buildJestInvocation(runArguments, options),
+    launcher: SharedConfigFile.JestLauncher,
+    runnerName: 'jest'
   });
 }

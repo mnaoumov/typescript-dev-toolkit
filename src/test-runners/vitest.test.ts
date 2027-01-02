@@ -1,9 +1,5 @@
 import { noop } from '@mnaoumov/typescript-lib/function';
-import {
-  existsSync,
-  writeFileSync
-} from 'node:fs';
-import { dirname } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import process from 'node:process';
 import {
   afterEach,
@@ -35,7 +31,7 @@ vi.mock('../root.ts', () => ({ execFromRoot: mockExec, resolvePathFromRootSafe: 
 vi.mock('vitest/node', () => ({ resolveConfig: mockResolveConfig }));
 vi.mock('node:os', async (importOriginal) => ({ ...(await importOriginal<typeof import('node:os')>()), availableParallelism: (): number => 6 }));
 
-const TRACE_FILE_VARIABLE = 'TYPESCRIPT_DEV_TOOLKIT_VITEST_TRACE_FILE';
+const TRACE_FILE_VARIABLE = 'TYPESCRIPT_DEV_TOOLKIT_RUN_TRACE_FILE';
 const RUN_COMMAND = [process.execPath, getSharedConfigFilePath(SharedConfigFile.VitestLauncher), 'run'];
 
 function getWorkerEnvironments(): NodeJS.ProcessEnv[] {
@@ -184,30 +180,11 @@ describe('Vitest wrappers', () => {
     }
   );
 
-  it.each([
-    ['started', 'it was ended from outside'],
-    ['drained', 'Its event loop ran out of work'],
-    ['exited', 'called `process.exit()`'],
-    ['failed', 'the process then lost its exit code'],
-    [undefined, 'was ended before it started to run']
-  ])('fails a run that exited with 0 and left the trace %s', async (trace, cause) => {
-    mockRun(trace);
+  it('fails a run that exited with 0 before its end', async () => {
+    mockRun('started');
     const message = '`vitest run --project=unit-tests --project=unit-tests:*` exited with code 0, but the run did not complete successfully';
     await expect(test({ projects: ['unit-tests'] })).rejects.toThrow(message);
-    await expect(test()).rejects.toThrow(cause);
-    await expect(testCoverage()).rejects.toThrow(cause);
-  });
-
-  it.each([true, false])('removes the trace folder when the run passes: %s', async (isPassing) => {
-    if (!isPassing) {
-      mockExec.mockRejectedValue(new Error('Command failed with exit code 1'));
-    }
-
-    const [result] = await Promise.allSettled([test()]);
-    expect(result.status).toBe(isPassing ? 'fulfilled' : 'rejected');
-    const traceFile = mockExec.mock.calls[0]?.[1].env?.[TRACE_FILE_VARIABLE] ?? '';
-    expect(traceFile).not.toBe('');
-    expect(existsSync(dirname(traceFile))).toBe(false);
+    await expect(testCoverage()).rejects.toThrow('it was ended from outside');
   });
 
   it('leaves the watch mode on the plain command, with no trace', async () => {
