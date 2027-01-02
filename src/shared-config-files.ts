@@ -1,7 +1,7 @@
 /**
  * @file
  *
- * Locates the shared tool files (configurations and an ESLint formatter) this package ships under `assets/`.
+ * Locates the shared tool files (configurations, an ESLint formatter and a Vitest launcher) this package ships under `assets/`.
  */
 
 import { existsSync } from 'node:fs';
@@ -28,7 +28,12 @@ export const SharedConfigFile = {
   /**
    * The shared Prettier configuration.
    */
-  Prettier: 'prettier.json'
+  Prettier: 'prettier.json',
+
+  /**
+   * The script that runs the project's `vitest` and records whether the run reached its end.
+   */
+  VitestLauncher: 'vitest-launcher.mjs'
 } as const;
 
 /**
