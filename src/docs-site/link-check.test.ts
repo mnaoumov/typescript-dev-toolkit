@@ -43,6 +43,8 @@ import {
 
 const SITE_BASE_URL = 'https://mnaoumov.dev/typescript-lib/';
 const PAGE_URL = 'https://mnaoumov.dev/typescript-lib/p/';
+const FORUM_URL = 'https://forum.obsidian.md/c/feature-requests/8';
+const GITHUB_URL = 'https://github.com/mnaoumov/obsidian-lib/edit/main/docs/p.md';
 const EXTERNAL_URL = 'https://mnaoumov.dev/obsidian-lib/api/x/';
 const HTTP_OK = 200;
 const HTTP_FORBIDDEN = 403;
@@ -412,6 +414,44 @@ describe('collectBrokenExternalLinks (retry)', () => {
     ]);
 
     expect(fetchUrlStatus).toHaveBeenCalledOnce();
+    expect(onWarning).not.toHaveBeenCalled();
+  });
+
+  it.each([NETWORK_FAILURE_STATUS, HTTP_SERVER_ERROR, HTTP_SERVICE_UNAVAILABLE])('warns about a %i from the forum once the budget is spent', async (httpStatus) => {
+    const { delays, retry } = createRetry();
+    const onWarning = vi.fn<(warning: BrokenLink) => void>();
+
+    await expect(collectBrokenExternalLinks(new Map([[FORUM_URL, PAGE_URL]]), () => Promise.resolve(httpStatus), 1, { onWarning, retry })).resolves.toEqual([]);
+
+    expect(delays.reduce((sum, delay) => sum + delay, 0)).toBe(DEFAULT_EXTERNAL_LINK_RETRY_TOTAL_BUDGET_IN_MILLISECONDS);
+    expect(onWarning).toHaveBeenCalledExactlyOnceWith({ httpStatus, pageUrl: PAGE_URL, reason: 'external-error', targetUrl: FORUM_URL });
+  });
+
+  it('warns about a 403 from github.com at once', async () => {
+    const { delays, retry } = createRetry();
+    const onWarning = vi.fn<(warning: BrokenLink) => void>();
+
+    await expect(collectBrokenExternalLinks(new Map([[GITHUB_URL, PAGE_URL]]), () => Promise.resolve(HTTP_FORBIDDEN), 1, { onWarning, retry })).resolves
+      .toEqual([]);
+
+    expect(delays).toEqual([]);
+    expect(onWarning).toHaveBeenCalledExactlyOnceWith({ httpStatus: HTTP_FORBIDDEN, pageUrl: PAGE_URL, reason: 'external-error', targetUrl: GITHUB_URL });
+  });
+
+  it.each([
+    { httpStatus: HTTP_NOT_FOUND, url: FORUM_URL },
+    { httpStatus: HTTP_NOT_FOUND, url: GITHUB_URL },
+    { httpStatus: HTTP_SERVER_ERROR, url: GITHUB_URL },
+    { httpStatus: HTTP_SERVER_ERROR, url: EXTERNAL_URL },
+    { httpStatus: NETWORK_FAILURE_STATUS, url: EXTERNAL_URL }
+  ])('still reports a $httpStatus from $url', async ({ httpStatus, url }) => {
+    const { retry } = createRetry();
+    const onWarning = vi.fn<(warning: BrokenLink) => void>();
+
+    await expect(collectBrokenExternalLinks(new Map([[url, PAGE_URL]]), () => Promise.resolve(httpStatus), 1, { onWarning, retry })).resolves.toEqual([
+      { httpStatus, pageUrl: PAGE_URL, reason: 'external-error', targetUrl: url }
+    ]);
+
     expect(onWarning).not.toHaveBeenCalled();
   });
 
