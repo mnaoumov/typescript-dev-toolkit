@@ -32,7 +32,7 @@ Build and dependencies:
 - **Before you change a `build:*` step, the barrels, `generateLibraryExports`, what the published declarations reference, `skipLibCheck` or a check of the build output, or re-export a type of an ESM-only package:** [library-build.md](./docs/agents/library-build.md) (L8)
 - **Before you change a function that is serialized into emitted modules (`preprocess-plugin.ts`), or let `lint:fix` touch one:** [banner-functions.md](./docs/agents/banner-functions.md) (L15)
 - **Before you change `svelteWrapperPlugin` or its preprocessor:** [svelte-plugin.md](./docs/agents/svelte-plugin.md)
-- **When `smoke:pack` or `check:reproducible` fails, or before you change either, or add an optional peer:** [package-checks.md](./docs/agents/package-checks.md)
+- **When `smoke:pack`, `pack-smoke-options.test.ts` or `check:reproducible` fails, or before you change one of them, add an optional peer, or add a bin:** [package-checks.md](./docs/agents/package-checks.md)
 - **When `check:dependencies` fails, or before you change it:** [check-dependencies.md](./docs/agents/check-dependencies.md)
 - **Before you change how a script, a test or `tsconfig.json` resolves this package or a sibling `@mnaoumov/*` package:** [standalone-layout.md](./docs/agents/standalone-layout.md)
 - **Before you change `exec` or spawn a command with a long argument list, or when Windows says the command line is too long:** [exec.md](./docs/agents/exec.md) (L18)

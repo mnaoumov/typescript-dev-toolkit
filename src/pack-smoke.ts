@@ -9,17 +9,21 @@
  * the tarball, an `exports` entry naming a file that is not there, a module that needs an optional peer it was meant to
  * load on demand, a dependency that brings an optional peer into every install, and a bin that does not start.
  * `validateDependencies` and `validateBuiltSyntax` read the output as text; this loads it.
+ *
+ * {@link smokeSources} checks the same options against the sources, with no build and no install, so a gate can run it.
  */
 
 import type { PackageJson } from 'type-fest';
 
 import { getMandatoryNamedGroup } from '@mnaoumov/typescript-lib/reg-exp';
+import { build } from 'esbuild';
 import { existsSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
   readdir,
   readFile,
+  realpath,
   rm,
   writeFile
 } from 'node:fs/promises';
@@ -30,15 +34,17 @@ import {
   relative
 } from 'node:path';
 import process from 'node:process';
+import { pathToFileURL } from 'node:url';
 
 import type { PackSmokeTypedModule } from './pack-smoke-types.ts';
 
 import { exec } from './exec.ts';
+import { listLibrarySources } from './library-sources.ts';
 import { parseNpmPackOutput } from './npm-pack.ts';
 import { typeCheckPackSmokeImports } from './pack-smoke-types.ts';
 
 /**
- * How one bin is run by {@link smokePack}.
+ * How one bin is run by {@link smokePack} and {@link smokeSources}.
  */
 export interface BinSmokeCheck {
   /**
@@ -49,7 +55,8 @@ export interface BinSmokeCheck {
   readonly arguments?: readonly string[];
 
   /**
-   * The exit code the run must end with.
+   * The exit code the run must end with. A run that fails because a package or a module is missing is a failure
+   * whatever this says, because a bin that does not load exits `1` too.
    *
    * @default `0`
    */
@@ -97,7 +104,7 @@ export interface PackSmokeCommandResult {
 }
 
 /**
- * The outside world {@link smokePack} works through.
+ * The outside world {@link smokePack} and {@link smokeSources} work through.
  */
 export interface PackSmokeDependencies {
   /**
@@ -118,7 +125,7 @@ export interface PackSmokeDependencies {
 }
 
 /**
- * Options for {@link smokePack}.
+ * Options for {@link smokePack} and {@link smokeSources}.
  */
 export interface SmokePackOptions {
   /**
@@ -157,14 +164,14 @@ export interface SmokePackOptions {
    * Globs over exported subpaths (`.` for the package root, `docs-site/api-docs` for
    * `<package>/docs-site/api-docs`) naming the modules whose whole job needs an optional peer. Such a module may fail
    * to load, but only because an optional peer is missing; any other failure still fails the smoke. A glob that names
-   * no exported module is a failure.
+   * no exported module is a failure, and for {@link smokeSources} so is one whose modules all load without any peer.
    *
    * @default `[]`
    */
   readonly peerBoundModules?: readonly string[];
 
   /**
-   * The package folder to pack.
+   * The package folder to pack, or whose sources to load.
    *
    * @default the current working folder
    */
@@ -173,7 +180,7 @@ export interface SmokePackOptions {
   /**
    * Whether a consumer's TypeScript must resolve the types of every exported module through `exports`, under `node16`
    * from an ES module file and from a CommonJS file and under `bundler`, in the module format Node loads. A package that
-   * ships no declarations at all is reported and not checked.
+   * ships no declarations at all is reported and not checked. {@link smokeSources} checks no types.
    *
    * @default `true`
    */
@@ -184,6 +191,12 @@ interface CheckBinsParams {
   readonly installedRoot: string;
   readonly packageJson: InstalledPackageJson;
   readonly packageName: string;
+}
+
+interface CheckFormatParams {
+  readonly format: ModuleFormat;
+  readonly modules: readonly ExportedModule[];
+  readonly optionalPeers: readonly string[];
 }
 
 interface CheckModulesParams {
@@ -210,6 +223,7 @@ interface InstalledPackageJson {
   readonly bin?: Readonly<Record<string, string>> | string;
   readonly exports?: ExportsValue;
   readonly main?: string;
+  readonly name: string;
   readonly peerDependenciesMeta?: Readonly<Record<string, PeerDependencyMeta>>;
   readonly type?: string;
 }
@@ -219,12 +233,13 @@ interface JudgeFailureParams {
   readonly failure: LoadFailure;
   readonly format: ModuleFormat;
   readonly optionalPeers: readonly string[];
-  readonly usedHostPatterns: Set<string>;
 }
 
 interface ListExportedModulesParams {
+  // The package's files, as sorted `/`-separated paths from its folder.
+  readonly files: readonly string[];
   readonly format: ModuleFormat;
-  readonly installedRoot: string;
+  readonly packageFolder: string;
   readonly packageJson: InstalledPackageJson;
   readonly packageName: string;
 }
@@ -268,9 +283,29 @@ interface PeerDependencyMeta {
   readonly optional?: boolean;
 }
 
+interface RunBinParams {
+  readonly name: string;
+  readonly path: string;
+}
+
 // The smoke project's `package.json` after the install, which records the tarball's package under its name.
 interface SmokeProjectPackageJson {
   readonly dependencies?: Readonly<Record<string, string>>;
+}
+
+// What the source hooks need, written into their file as `DATA`. Every location is a `file:` URL.
+interface SourceHooksData {
+  // The compiled code of each source.
+  readonly codeBySource: Readonly<Record<string, string>>;
+
+  // The globs over the names of the packages to hide.
+  readonly hiddenPackages: readonly string[];
+
+  // The output file behind each exported specifier.
+  readonly outputBySpecifier: Readonly<Record<string, string>>;
+
+  // The source of each output file, in both formats.
+  readonly sourceByOutput: Readonly<Record<string, string>>;
 }
 
 const CONDITIONS_BY_FORMAT: Readonly<Record<ModuleFormat, ReadonlySet<string>>> = {
@@ -323,17 +358,58 @@ writeFileSync(resultPath, JSON.stringify(failures));
 process.exit(0);
 `;
 
+// Preloaded with `node --import`, after a `DATA` constant (`SourceHooksData`), so the process sees the package as a
+// project that installed it does: a hidden package is missing for the package and for its dependencies alike, and an
+// output file is its source, already compiled. The data is not passed in an environment variable, because the
+// `.env.example` check takes any such name for a setting of the project.
+const SOURCE_HOOKS_SOURCE = `
+import { registerHooks } from 'node:module';
+import { posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+registerHooks({
+  load(url, context, nextLoad) {
+    return Object.hasOwn(DATA.codeBySource, url)
+      ? { format: 'module', shortCircuit: true, source: DATA.codeBySource[url] }
+      : nextLoad(url, context);
+  },
+  resolve(specifier, context, nextResolve) {
+    const isPath = /^(?:[./]|[a-z][a-z\\d+.-]*:)/i.test(specifier);
+    const packageName = specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/');
+    const isRequire = context.conditions.includes('require');
+    if (!isPath && DATA.hiddenPackages.some((pattern) => posix.matchesGlob(packageName, pattern))) {
+      // A dependency that tries an optional package recognizes its absence by this code, which differs per loader. The
+      // name is quoted apart from the text, because Node prints this line when a bin fails on the error.
+      const code = isRequire ? 'MODULE_NOT_FOUND' : 'ERR_MODULE_NOT_FOUND';
+      const quotedName = "'" + packageName + "'";
+      throw Object.assign(new Error("Cannot find package " + quotedName + " imported from " + context.parentURL), { code });
+    }
+
+    const output = isPath ? URL.parse(specifier, context.parentURL)?.href : DATA.outputBySpecifier[specifier];
+    const url = DATA.sourceByOutput[output] ?? (isPath ? undefined : output);
+    if (url === undefined) {
+      return nextResolve(specifier, context);
+    }
+
+    return nextResolve(isRequire ? fileURLToPath(url) : url, context);
+  }
+});
+`;
+
 class PackSmoke {
   private readonly bins: readonly BinSmokeCheck[];
   private readonly dependencies: PackSmokeDependencies;
   private readonly hostProvidedPackages: readonly string[];
   private readonly installedOptionalPeers: readonly InstalledOptionalPeer[];
+  private nodeArguments: readonly string[] = [];
   private readonly peerBoundModules: readonly string[];
   private readonly problems: string[] = [];
   private readonly projectFolder: string;
   private readonly shouldCheckTypes: boolean;
   private readonly smokeFolder: string;
   private readonly temporaryFolder: string;
+  private readonly usedHostPatterns = new Set<string>();
+  private readonly usedPeerPatterns = new Set<string>();
 
   public constructor(params: PackSmokeConstructorParams) {
     this.bins = params.bins;
@@ -352,7 +428,7 @@ class PackSmoke {
     const packageName = await this.install(tarballPath);
     const installedRoot = join(this.smokeFolder, 'node_modules', packageName);
     const packageJson = await readJson<InstalledPackageJson>(join(installedRoot, 'package.json'));
-    const optionalPeers = Object.entries(packageJson.peerDependenciesMeta ?? {}).filter(([, meta]) => meta.optional === true).map(([name]) => name);
+    const optionalPeers = listOptionalPeers(packageJson);
 
     await this.checkOptionalPeers(optionalPeers);
     const modulesByFormat = await this.checkModules({ installedRoot, optionalPeers, packageJson, packageName });
@@ -361,37 +437,110 @@ class PackSmoke {
     }
     await this.checkBins({ installedRoot, packageJson, packageName });
 
-    if (this.problems.length > 0) {
-      throw new Error(`The pack smoke found ${String(this.problems.length)} problem(s):\n${this.problems.map((problem) => `- ${problem}`).join('\n')}`);
+    this.finish(packageName);
+  }
+
+  // Loads the sources as the ES modules the build makes of them. The CommonJS output is not checked: it differs only in
+  // format, and compiling it would need the build's own rewriting of `import.meta`.
+  public async runOnSources(): Promise<void> {
+    await mkdir(this.smokeFolder);
+    // Node resolves a symbolic link in the path of a module it loads, so the hooks must know the real path.
+    const packageFolder = await realpath(this.projectFolder);
+    const packageJson = await readJson<InstalledPackageJson>(join(packageFolder, 'package.json'));
+    const packageName = packageJson.name;
+    const optionalPeers = listOptionalPeers(packageJson);
+    const sources = await listLibrarySources(packageFolder);
+    const outputs = sources.map((source) => toOutput(source, 'esm')).sort();
+    const exported = listExportedModules({ files: outputs, format: 'esm', packageFolder, packageJson, packageName });
+    const modules = exported.filter((exportedModule) => !isJsonData(exportedModule));
+
+    const hooksPath = join(this.smokeFolder, 'pack-smoke-source-hooks.mjs');
+    const acceptedPeers = new Set(this.installedOptionalPeers.map((peer) => peer.name));
+    const hooksData: SourceHooksData = {
+      codeBySource: await compileSources(packageFolder, sources),
+      hiddenPackages: [...optionalPeers.filter((name) => !acceptedPeers.has(name)), ...this.hostProvidedPackages],
+      outputBySpecifier: Object.fromEntries(
+        modules.flatMap(({ filePath, subpaths }) => subpaths.map((subpath): [string, string] => [toSpecifier(packageName, subpath), toUrl(filePath)]))
+      ),
+      sourceByOutput: Object.fromEntries(
+        sources.flatMap((source) => (['cjs', 'esm'] as const).map((format): [string, string] => [toUrl(join(packageFolder, toOutput(source, format))), toUrl(join(packageFolder, source))]))
+      )
+    };
+    await writeFile(hooksPath, `const DATA = ${JSON.stringify(hooksData)};\n${SOURCE_HOOKS_SOURCE}`, 'utf-8');
+    this.nodeArguments = ['--import', toUrl(hooksPath)];
+
+    this.checkAcceptedPeers(optionalPeers);
+    await this.checkFormat({ format: 'esm', modules, optionalPeers });
+    this.checkHostPatterns();
+    for (const pattern of this.peerBoundModules) {
+      if (modules.every((exportedModule) => !isMatchedBy(exportedModule, pattern))) {
+        this.problems.push(`peerBoundModules: ${pattern} names no exported module`);
+      } else if (!this.usedPeerPatterns.has(pattern)) {
+        this.problems.push(`peerBoundModules: ${pattern} loads without any optional peer; drop it from the list`);
+      }
     }
 
-    this.dependencies.log(`pack smoke: ${packageName} passed`);
+    const declaredBins = this.listDeclaredBins(packageJson, packageName);
+    for (const [name, path] of Object.entries(declaredBins)) {
+      await this.runBin({ name, path: join(packageFolder, path) });
+    }
+
+    this.finish(`the sources of ${packageName}`);
+  }
+
+  // Reports an accepted peer that the package does not declare as an optional one.
+  private checkAcceptedPeers(optionalPeers: readonly string[]): void {
+    for (const accepted of this.installedOptionalPeers) {
+      if (!optionalPeers.includes(accepted.name)) {
+        this.problems.push(`installedOptionalPeers: ${accepted.name} is not an optional peer of the package`);
+      }
+    }
   }
 
   private async checkBins(params: CheckBinsParams): Promise<void> {
     const { installedRoot, packageJson, packageName } = params;
-    const declaredBins = typeof packageJson.bin === 'string' ? { [toUnscopedName(packageName)]: packageJson.bin } : packageJson.bin ?? {};
-    for (const check of this.bins) {
-      if (!Object.hasOwn(declaredBins, check.name)) {
-        this.problems.push(`bin ${check.name}: configured, but the package declares no such bin`);
-      }
-    }
-
+    const declaredBins = this.listDeclaredBins(packageJson, packageName);
     for (const [name, path] of Object.entries(declaredBins)) {
       if (!existsSync(join(this.smokeFolder, 'node_modules', '.bin', name))) {
         this.problems.push(`bin ${name}: the install linked no node_modules/.bin/${name}`);
         continue;
       }
 
-      const check = this.bins.find((candidate) => candidate.name === name);
-      const binArguments = check?.arguments ?? DEFAULT_BIN_ARGUMENTS;
-      const expectedExitCode = check?.expectedExitCode ?? 0;
-      this.dependencies.log(`pack smoke: running ${name} ${binArguments.join(' ')}`);
-      const result = await this.dependencies.run(['node', join(installedRoot, path), ...binArguments], this.smokeFolder);
-      if (result.exitCode !== expectedExitCode) {
-        this.problems.push(
-          `bin ${name} ${binArguments.join(' ')}: exited ${String(result.exitCode)}, expected ${String(expectedExitCode)}: ${firstLine(result.stderr || result.stdout)}`
-        );
+      await this.runBin({ name, path: join(installedRoot, path) });
+    }
+  }
+
+  // Loads the modules of one format and judges each failure.
+  private async checkFormat(params: CheckFormatParams): Promise<void> {
+    const { format, modules, optionalPeers } = params;
+    const probeFailures = await this.probe(format, modules);
+    const failures = new Map(probeFailures.map((failure) => [failure.specifier, failure]));
+    let allowedCount = 0;
+    let hostBoundCount = 0;
+    for (const exportedModule of modules) {
+      const failure = failures.get(exportedModule.specifier);
+      if (!failure) {
+        continue;
+      }
+
+      const verdict = this.judgeFailure({ exportedModule, failure, format, optionalPeers });
+      if (verdict === 'host-provided') {
+        hostBoundCount++;
+      } else if (verdict === 'peer-bound') {
+        allowedCount++;
+      }
+    }
+
+    const hostClause = this.hostProvidedPackages.length === 0 ? '' : `, ${String(hostBoundCount)} stopped by a host-provided package`;
+    this.dependencies.log(
+      `pack smoke: ${format === 'esm' ? 'imported' : 'required'} ${String(modules.length)} module(s), ${String(allowedCount)} of them peer-bound and stopped by a missing optional peer${hostClause}`
+    );
+  }
+
+  private checkHostPatterns(): void {
+    for (const pattern of this.hostProvidedPackages) {
+      if (!this.usedHostPatterns.has(pattern)) {
+        this.problems.push(`hostProvidedPackages: ${pattern} stopped no module from loading; drop it from the list`);
       }
     }
   }
@@ -421,14 +570,12 @@ class PackSmoke {
   private async checkModules(params: CheckModulesParams): Promise<Readonly<Record<ModuleFormat, readonly ExportedModule[]>>> {
     const { installedRoot, optionalPeers, packageJson, packageName } = params;
     const matchedPatterns = new Set<string>();
-    const usedHostPatterns = new Set<string>();
     const modulesByFormat: Record<ModuleFormat, readonly ExportedModule[]> = { cjs: [], esm: [] };
-    const probePath = join(this.smokeFolder, 'pack-smoke-probe.mjs');
-    await writeFile(probePath, PROBE_SOURCE, 'utf-8');
 
+    const files = await listPackageFiles(installedRoot);
     const dataFiles = new Map<string, ExportedModule>();
     for (const format of ['esm', 'cjs'] as const) {
-      const exported = await listExportedModules({ format, installedRoot, packageJson, packageName });
+      const exported = listExportedModules({ files, format, packageFolder: installedRoot, packageJson, packageName });
       const modules: ExportedModule[] = [];
       for (const exportedModule of exported) {
         if (isJsonData(exportedModule)) {
@@ -447,28 +594,7 @@ class PackSmoke {
         }
       }
 
-      const probeFailures = await this.probe(probePath, format, modules);
-      const failures = new Map(probeFailures.map((failure) => [failure.specifier, failure]));
-      let allowedCount = 0;
-      let hostBoundCount = 0;
-      for (const exportedModule of modules) {
-        const failure = failures.get(exportedModule.specifier);
-        if (!failure) {
-          continue;
-        }
-
-        const verdict = this.judgeFailure({ exportedModule, failure, format, optionalPeers, usedHostPatterns });
-        if (verdict === 'host-provided') {
-          hostBoundCount++;
-        } else if (verdict === 'peer-bound') {
-          allowedCount++;
-        }
-      }
-
-      const hostClause = this.hostProvidedPackages.length === 0 ? '' : `, ${String(hostBoundCount)} stopped by a host-provided package`;
-      this.dependencies.log(
-        `pack smoke: ${format === 'esm' ? 'imported' : 'required'} ${String(modules.length)} module(s), ${String(allowedCount)} of them peer-bound and stopped by a missing optional peer${hostClause}`
-      );
+      await this.checkFormat({ format, modules, optionalPeers });
     }
 
     await this.checkJsonData([...dataFiles.values()]);
@@ -479,22 +605,12 @@ class PackSmoke {
       }
     }
 
-    for (const pattern of this.hostProvidedPackages) {
-      if (!usedHostPatterns.has(pattern)) {
-        this.problems.push(`hostProvidedPackages: ${pattern} stopped no module from loading; drop it from the list`);
-      }
-    }
-
+    this.checkHostPatterns();
     return modulesByFormat;
   }
 
   private async checkOptionalPeers(optionalPeers: readonly string[]): Promise<void> {
-    for (const accepted of this.installedOptionalPeers) {
-      if (!optionalPeers.includes(accepted.name)) {
-        this.problems.push(`installedOptionalPeers: ${accepted.name} is not an optional peer of the package`);
-      }
-    }
-
+    this.checkAcceptedPeers(optionalPeers);
     for (const name of optionalPeers) {
       const accepted = this.installedOptionalPeers.find((candidate) => candidate.name === name);
       const isInstalled = existsSync(join(this.smokeFolder, 'node_modules', name));
@@ -545,6 +661,14 @@ class PackSmoke {
     }
   }
 
+  private finish(subject: string): void {
+    if (this.problems.length > 0) {
+      throw new Error(`The pack smoke found ${String(this.problems.length)} problem(s):\n${this.problems.map((problem) => `- ${problem}`).join('\n')}`);
+    }
+
+    this.dependencies.log(`pack smoke: ${subject} passed`);
+  }
+
   // Returns the tarball's package name as npm recorded it in the smoke project, so a `name` the pack changed is what
   // gets checked.
   private async install(tarballPath: string): Promise<string> {
@@ -569,19 +693,22 @@ class PackSmoke {
   // Accepts a failure caused only by a missing host-provided package (recording which globs accepted it) or, in a
   // peer-bound module, by a missing optional peer; records any other failure as a problem.
   private judgeFailure(params: JudgeFailureParams): FailureVerdict {
-    const { exportedModule, failure, format, optionalPeers, usedHostPatterns } = params;
+    const { exportedModule, failure, format, optionalPeers } = params;
     const missingPackage = getMissingPackage(failure);
     const hostPatterns = missingPackage === null ? [] : this.hostProvidedPackages.filter((pattern) => posix.matchesGlob(missingPackage, pattern));
     for (const pattern of hostPatterns) {
-      usedHostPatterns.add(pattern);
+      this.usedHostPatterns.add(pattern);
     }
     if (hostPatterns.length > 0) {
       return 'host-provided';
     }
 
     const missingPeer = missingPackage !== null && optionalPeers.includes(missingPackage) ? missingPackage : null;
-    const isPeerBound = this.peerBoundModules.some((pattern) => isMatchedBy(exportedModule, pattern));
-    if (missingPeer !== null && isPeerBound) {
+    const peerPatterns = missingPeer === null ? [] : this.peerBoundModules.filter((pattern) => isMatchedBy(exportedModule, pattern));
+    for (const pattern of peerPatterns) {
+      this.usedPeerPatterns.add(pattern);
+    }
+    if (peerPatterns.length > 0) {
       return 'peer-bound';
     }
 
@@ -589,6 +716,18 @@ class PackSmoke {
     const reason = [failure.code, firstLine(failure.message)].filter((part) => part !== '').join(' ');
     this.problems.push(`${format === 'esm' ? 'import' : 'require'} ${failure.specifier}: ${reason}${hint}`);
     return 'problem';
+  }
+
+  // Returns the path of each bin the package declares, and reports a configured one it does not.
+  private listDeclaredBins(packageJson: InstalledPackageJson, packageName: string): Readonly<Record<string, string>> {
+    const declaredBins = typeof packageJson.bin === 'string' ? { [toUnscopedName(packageName)]: packageJson.bin } : packageJson.bin ?? {};
+    for (const check of this.bins) {
+      if (!Object.hasOwn(declaredBins, check.name)) {
+        this.problems.push(`bin ${check.name}: configured, but the package declares no such bin`);
+      }
+    }
+
+    return declaredBins;
   }
 
   private async pack(): Promise<string> {
@@ -601,17 +740,40 @@ class PackSmoke {
     return join(this.temporaryFolder, parseNpmPackOutput(result.stdout).filename);
   }
 
-  private async probe(probePath: string, format: ModuleFormat, modules: readonly ExportedModule[]): Promise<LoadFailure[]> {
+  private async probe(format: ModuleFormat, modules: readonly ExportedModule[]): Promise<LoadFailure[]> {
+    const probePath = join(this.smokeFolder, 'pack-smoke-probe.mjs');
+    await writeFile(probePath, PROBE_SOURCE, 'utf-8');
     const listPath = join(this.temporaryFolder, `${format}-modules.json`);
     const resultPath = join(this.temporaryFolder, `${format}-failures.json`);
     await writeFile(listPath, JSON.stringify(modules.map((exportedModule) => exportedModule.specifier)), 'utf-8');
-    const result = await this.dependencies.run(['node', probePath, format, listPath, resultPath], this.smokeFolder);
+    const result = await this.dependencies.run(['node', ...this.nodeArguments, probePath, format, listPath, resultPath], this.smokeFolder);
     if (result.exitCode !== 0 || !existsSync(resultPath)) {
       this.problems.push(`the ${format} probe crashed with exit code ${String(result.exitCode)}: ${firstLine(result.stderr)}`);
       return [];
     }
 
     return await readJson<LoadFailure[]>(resultPath);
+  }
+
+  private async runBin(params: RunBinParams): Promise<void> {
+    const { name, path } = params;
+    const check = this.bins.find((candidate) => candidate.name === name);
+    const binArguments = check?.arguments ?? DEFAULT_BIN_ARGUMENTS;
+    const expectedExitCode = check?.expectedExitCode ?? 0;
+    this.dependencies.log(`pack smoke: running ${name} ${binArguments.join(' ')}`);
+    const result = await this.dependencies.run(['node', ...this.nodeArguments, path, ...binArguments], this.smokeFolder);
+    // A bin that does not load exits 1, which may be the very code expected of one with no `--help`.
+    const missing = result.exitCode === 0 ? null : MISSING_PACKAGE_REG_EXP.exec(result.stderr);
+    if (missing) {
+      this.problems.push(`bin ${name} ${binArguments.join(' ')}: did not load: ${missing[0]}`);
+      return;
+    }
+
+    if (result.exitCode !== expectedExitCode) {
+      this.problems.push(
+        `bin ${name} ${binArguments.join(' ')}: exited ${String(result.exitCode)}, expected ${String(expectedExitCode)}: ${firstLine(result.stderr || result.stdout)}`
+      );
+    }
   }
 }
 
@@ -642,21 +804,49 @@ export function createNodePackSmokeDependencies(): PackSmokeDependencies {
  * @throws If the pack or the install fails, or with every problem found, one per line.
  */
 export async function smokePack(options: SmokePackOptions = {}): Promise<void> {
-  const {
-    bins = [],
-    dependencies = createNodePackSmokeDependencies(),
-    hostProvidedPackages = [],
-    installedOptionalPeers = [],
-    peerBoundModules = [],
-    projectFolder = process.cwd(),
-    shouldCheckTypes = true
-  } = options;
-  const temporaryFolder = await mkdtemp(join(tmpdir(), 'pack-smoke-'));
-  try {
-    await new PackSmoke({ bins, dependencies, hostProvidedPackages, installedOptionalPeers, peerBoundModules, projectFolder, shouldCheckTypes, temporaryFolder }).run();
-  } finally {
-    await rm(temporaryFolder, { force: true, maxRetries: TEMPORARY_FOLDER_REMOVAL_RETRIES, recursive: true });
-  }
+  await withPackSmoke(options, async (packSmoke) => {
+    await packSmoke.run();
+  });
+}
+
+/**
+ * Checks the options of {@link smokePack} against the sources, with no build, no pack and no install, so a repository can
+ * call it from a test and its gate finds a module or a bin that is missing from the lists. Every exported module is
+ * compiled from `src` in memory and imported, and every bin is run, in a process where each optional peer and each
+ * host-provided package is missing for the package and for its dependencies.
+ *
+ * It expects the layout `buildLibrary` writes: `src/<module>.ts` becomes `dist/lib/esm/<module>.mjs`. It does not see what
+ * only the tarball shows: a file left out of `files`, a peer the install brings in, the CommonJS output, the types.
+ *
+ * @param options - The options `smokePack` gets.
+ * @returns A {@link Promise} that resolves when the options fit the sources.
+ * @throws If a source does not compile, or with every problem found, one per line.
+ */
+// eslint-disable-next-line typescript-dev-toolkit/params-options-name-match -- It takes the very options object `smokePack` takes.
+export async function smokeSources(options: SmokePackOptions = {}): Promise<void> {
+  await withPackSmoke(options, async (packSmoke) => {
+    await packSmoke.runOnSources();
+  });
+}
+
+// Compiles the sources as `buildLibrary` does, which also takes the syntax Node's type stripping refuses, such as a
+// parameter property. Returns the code by the source's URL.
+async function compileSources(packageFolder: string, sources: readonly string[]): Promise<Readonly<Record<string, string>>> {
+  const { outputFiles } = await build({
+    // eslint-disable-next-line unicorn/name-replacements -- esbuild's own option name.
+    absWorkingDir: packageFolder,
+    bundle: false,
+    entryPoints: [...sources],
+    format: 'esm',
+    logLevel: 'silent',
+    outbase: 'src',
+    // Nothing is written; with this folder each output is named after its source.
+    outdir: 'src',
+    platform: 'node',
+    target: 'ES2022',
+    write: false
+  });
+  return Object.fromEntries(outputFiles.map((file) => [toUrl(file.path.replace(/\.js$/, '.ts')), file.text]));
 }
 
 function firstLine(text: string): string {
@@ -686,19 +876,19 @@ function isMatchedBy(exportedModule: ExportedModule, pattern: string): boolean {
   return exportedModule.subpaths.some((subpath) => posix.matchesGlob(subpath, pattern));
 }
 
-async function listExportedModules(params: ListExportedModulesParams): Promise<ExportedModule[]> {
-  const { format, installedRoot, packageJson, packageName } = params;
+function listExportedModules(params: ListExportedModulesParams): ExportedModule[] {
+  const { files, format, packageFolder, packageJson, packageName } = params;
   const conditions = CONDITIONS_BY_FORMAT[format];
   const modulesByFile = new Map<string, ExportedModule>();
 
   function addModule(subpath: string, target: string): void {
-    const filePath = join(installedRoot, target);
+    const filePath = join(packageFolder, target);
     const known = modulesByFile.get(filePath);
     if (known) {
       known.subpaths.push(subpath);
       return;
     }
-    modulesByFile.set(filePath, { filePath, specifier: subpath === '.' ? packageName : `${packageName}/${subpath}`, subpaths: [subpath] });
+    modulesByFile.set(filePath, { filePath, specifier: toSpecifier(packageName, subpath), subpaths: [subpath] });
   }
 
   for (const [key, value] of Object.entries(toSubpathMap(packageJson))) {
@@ -716,17 +906,6 @@ async function listExportedModules(params: ListExportedModulesParams): Promise<E
     // A pattern's `*` matches any string, `/` included, so every file under the folder of the target's prefix that
     // carries the prefix and the suffix is one module: `./dist/lib/esm/*.mjs` takes `dist/lib/esm/a/b.mjs` as `a/b`.
     const [targetPrefix = '', targetSuffix = ''] = posix.normalize(target).split('*', PATTERN_TARGET_PART_COUNT);
-    const searchFolder = posix.dirname(`${targetPrefix}_`);
-    const searchPath = join(installedRoot, searchFolder);
-    if (!existsSync(searchPath)) {
-      continue;
-    }
-
-    const entries = await readdir(searchPath, { recursive: true, withFileTypes: true });
-    const files = entries
-      .filter((entry) => entry.isFile())
-      .map((entry) => posix.join(searchFolder, relative(searchPath, join(entry.parentPath, entry.name)).replaceAll('\\', '/')))
-      .sort();
     for (const file of files) {
       if (!(file.startsWith(targetPrefix) && file.endsWith(targetSuffix))) {
         continue;
@@ -738,6 +917,18 @@ async function listExportedModules(params: ListExportedModulesParams): Promise<E
   }
 
   return [...modulesByFile.values()];
+}
+
+function listOptionalPeers(packageJson: InstalledPackageJson): string[] {
+  return Object.entries(packageJson.peerDependenciesMeta ?? {}).filter(([, meta]) => meta.optional === true).map(([name]) => name);
+}
+
+async function listPackageFiles(packageFolder: string): Promise<string[]> {
+  const entries = await readdir(packageFolder, { recursive: true, withFileTypes: true });
+  return entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(packageFolder, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .sort();
 }
 
 async function readJson<T>(path: string): Promise<T> {
@@ -777,6 +968,16 @@ function resolveTarget(value: ExportsValue | undefined, conditions: ReadonlySet<
   return null;
 }
 
+// The file `buildLibrary` makes of a source, both as paths from the package root.
+function toOutput(source: string, format: ModuleFormat): string {
+  const modulePath = source.slice('src/'.length, -'.ts'.length);
+  return `dist/lib/${format}/${modulePath}${format === 'esm' ? '.mjs' : '.cjs'}`;
+}
+
+function toSpecifier(packageName: string, subpath: string): string {
+  return subpath === '.' ? packageName : `${packageName}/${subpath}`;
+}
+
 // Without `exports` a package exposes its `main`, which Node resolves to `index.js` when it is absent.
 function toSubpathMap(packageJson: InstalledPackageJson): Readonly<Record<string, ExportsValue>> {
   const exports = packageJson.exports ?? packageJson.main ?? './index.js';
@@ -786,4 +987,26 @@ function toSubpathMap(packageJson: InstalledPackageJson): Readonly<Record<string
 
 function toUnscopedName(packageName: string): string {
   return packageName.slice(packageName.lastIndexOf('/') + 1);
+}
+
+function toUrl(path: string): string {
+  return pathToFileURL(path).href;
+}
+
+async function withPackSmoke(options: SmokePackOptions, callback: (packSmoke: PackSmoke) => Promise<void>): Promise<void> {
+  const {
+    bins = [],
+    dependencies = createNodePackSmokeDependencies(),
+    hostProvidedPackages = [],
+    installedOptionalPeers = [],
+    peerBoundModules = [],
+    projectFolder = process.cwd(),
+    shouldCheckTypes = true
+  } = options;
+  const temporaryFolder = await mkdtemp(join(tmpdir(), 'pack-smoke-'));
+  try {
+    await callback(new PackSmoke({ bins, dependencies, hostProvidedPackages, installedOptionalPeers, peerBoundModules, projectFolder, shouldCheckTypes, temporaryFolder }));
+  } finally {
+    await rm(temporaryFolder, { force: true, maxRetries: TEMPORARY_FOLDER_REMOVAL_RETRIES, recursive: true });
+  }
 }

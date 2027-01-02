@@ -32,7 +32,8 @@ import type {
 import { exec } from './exec.ts';
 import {
   createNodePackSmokeDependencies,
-  smokePack
+  smokePack,
+  smokeSources
 } from './pack-smoke.ts';
 
 vi.mock('./exec.ts', () => ({ exec: vi.fn() }));
@@ -491,6 +492,22 @@ describe('smokePack', () => {
     expect(fake.lines).toContain('pack smoke: running tool --help');
   });
 
+  it('reports a bin that does not load, though it exits with the expected code', async () => {
+    const { error } = await runSmoke(
+      {
+        files: new Map([['bin.mjs', 'import \'left-pad\';\n'], ['index.js', CJS_OK]]),
+        linkedBins: ['tool'],
+        packageJson: { bin: { tool: './bin.mjs' }, name: 'fixture' }
+      },
+      { bins: [{ arguments: ['--unknown'], expectedExitCode: 1, name: 'tool' }] }
+    );
+
+    expect(error?.message.split('\n')).toEqual([
+      'The pack smoke found 1 problem(s):',
+      '- bin tool --unknown: did not load: Cannot find package \'left-pad\''
+    ]);
+  });
+
   it('stops when npm pack fails', async () => {
     const { error, fake } = await runSmoke({ files: new Map(), packageJson: { name: 'fixture' }, packExitCode: 1 });
 
@@ -540,6 +557,116 @@ describe('smokePack', () => {
 
     const temporaryFolder = ensureTemporaryFolder(fake.commands[0] ?? '');
     expect(() => readFileSync(temporaryFolder)).toThrow(/ENOENT/);
+  });
+});
+
+describe('smokeSources', () => {
+  const EXPORTS = {
+    '.': { import: './dist/lib/esm/index.mjs', require: './dist/lib/cjs/index.cjs' },
+    './*': { import: './dist/lib/esm/*.mjs', require: './dist/lib/cjs/*.cjs' },
+    './site': { import: './dist/lib/esm/site/index.mjs' },
+    './tsconfig/*': './tsconfig/*',
+    './tsconfig/base.json': './tsconfig/base.json'
+  };
+
+  async function runSourceSmoke(files: ReadonlyMap<string, string>, packageJson: FixturePackageJson, options: SmokePackOptions = {}): Promise<SmokeOutcome> {
+    writeTree(projectFolder, new Map([...files, ['package.json', String(JSON.stringify(packageJson))]]));
+    const fake = createFake({ files: new Map(), packageJson });
+    try {
+      await smokeSources({ ...options, dependencies: fake, projectFolder });
+      return { error: null, fake };
+    } catch (error) {
+      return { error: error as Error, fake };
+    }
+  }
+
+  it('passes sources whose options are complete, with the peers installed, no build and no npm', async () => {
+    const { error, fake } = await runSourceSmoke(
+      new Map([
+        // Run through the output files, which do not exist, so each must be taken from its source.
+        ['bin/common.cjs', 'process.exitCode = require(\'../dist/lib/cjs/cli.cjs\').run();\n'],
+        ['bin/module.mjs', 'import { run } from \'../dist/lib/esm/cli.mjs\';\nprocess.exitCode = run() + 1;\n'],
+        // A dependency that loads an optional peer sees it missing too, and tells that by the code.
+        ['node_modules/dep/index.js', 'let code;\ntry { require(\'opt-peer\'); } catch (error) { code = error.code; }\nif (code !== \'MODULE_NOT_FOUND\') { throw new Error(\'the peer is there\'); }\n'],
+        ['node_modules/obsidian/index.js', CJS_OK],
+        ['node_modules/opt-peer/index.js', CJS_OK],
+        ['node_modules/present-peer/index.js', CJS_OK],
+        // Node's own type stripping refuses a parameter property.
+        ['src/cli.ts', 'class Cli { public constructor(public readonly code: number) {} }\nexport function run(): number { return new Cli(0).code; }\n'],
+        ['src/index.test.ts', 'throw new Error(\'a test is not a module of the package\');\n'],
+        ['src/index.ts', 'import \'node:fs\';\nimport \'dep\';\nimport \'present-peer\';\nexport * from \'./cli.ts\';\n'],
+        // A package may import itself by its name.
+        ['src/itself.ts', 'import { run } from \'@scope/fixture/cli\';\nexport const code = run();\n'],
+        ['src/site/index.ts', 'import \'opt-peer/sub\';\n'],
+        ['src/view.ts', 'import \'obsidian\';\n']
+      ]),
+      {
+        bin: { common: './bin/common.cjs', module: './bin/module.mjs' },
+        exports: EXPORTS,
+        name: '@scope/fixture',
+        peerDependenciesMeta: { 'opt-peer': { optional: true }, 'present-peer': { optional: true } }
+      },
+      {
+        bins: [{ expectedExitCode: 1, name: 'module' }],
+        hostProvidedPackages: ['obsidian'],
+        installedOptionalPeers: [{ name: 'present-peer', reason: 'a dependency needs it' }],
+        peerBoundModules: ['site']
+      }
+    );
+
+    expect(error).toBeNull();
+    expect(fake.lines).toEqual([
+      'pack smoke: imported 5 module(s), 1 of them peer-bound and stopped by a missing optional peer, 1 stopped by a host-provided package',
+      'pack smoke: running common --help',
+      'pack smoke: running module --help',
+      'pack smoke: the sources of @scope/fixture passed'
+    ]);
+    expect(fake.commands.filter((command) => !command.startsWith('node '))).toEqual([]);
+  });
+
+  it('reports what the lists miss and what they name for nothing, each on its own line', async () => {
+    const { error } = await runSourceSmoke(
+      new Map([
+        ['bin/broken.mjs', 'import \'../dist/lib/esm/needs-peer.mjs\';\n'],
+        ['bin/no-help.mjs', 'console.error(\'unknown option\');\nprocess.exitCode = 1;\n'],
+        ['node_modules/@opt/peer/index.js', CJS_OK],
+        ['src/needs-peer.ts', 'import \'@opt/peer\';\n'],
+        ['src/plain.ts', ESM_OK]
+      ]),
+      {
+        bin: { 'broken': './bin/broken.mjs', 'no-help': './bin/no-help.mjs' },
+        exports: { '.': EXPORTS['.'], './*': EXPORTS['./*'] },
+        name: 'fixture',
+        peerDependenciesMeta: { '@opt/peer': { optional: true } }
+      },
+      {
+        bins: [{ expectedExitCode: 1, name: 'broken' }, { name: 'ghost' }],
+        hostProvidedPackages: ['obsidian'],
+        installedOptionalPeers: [{ name: 'typescript', reason: 'not a peer' }],
+        peerBoundModules: ['gone', 'plain']
+      }
+    );
+
+    expect(error?.message.split('\n')).toEqual([
+      'The pack smoke found 9 problem(s):',
+      '- installedOptionalPeers: typescript is not an optional peer of the package',
+      // The barrel is generated by the build, which did not run.
+      expect.stringMatching(/^- import fixture: ERR_MODULE_NOT_FOUND Cannot find module '\S+index\.mjs'/) as unknown,
+      expect.stringMatching(/^- import fixture\/needs-peer: ERR_MODULE_NOT_FOUND Cannot find package '@opt\/peer' imported from \S+needs-peer\.ts \(it needs the optional peer @opt\/peer; /) as unknown,
+      '- hostProvidedPackages: obsidian stopped no module from loading; drop it from the list',
+      '- peerBoundModules: gone names no exported module',
+      '- peerBoundModules: plain loads without any optional peer; drop it from the list',
+      '- bin ghost: configured, but the package declares no such bin',
+      '- bin broken --help: did not load: Cannot find package \'@opt/peer\'',
+      '- bin no-help --help: exited 1, expected 0: unknown option'
+    ]);
+  });
+
+  it('reads the current folder when given no options, and stops on a source that does not compile', async () => {
+    writeTree(projectFolder, new Map([['package.json', '{ "name": "fixture" }'], ['src/index.ts', 'export const = ;\n']]));
+    vi.spyOn(process, 'cwd').mockReturnValue(projectFolder);
+
+    await expect(smokeSources()).rejects.toThrow('src/index.ts:1:13: ERROR');
   });
 });
 

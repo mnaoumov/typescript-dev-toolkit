@@ -67,6 +67,7 @@ import { parseTsConfig } from './check-project-types.ts';
 import { generate } from './code-generator.ts';
 import { readdirPosix } from './fs.ts';
 import { writeJson } from './json.ts';
+import { listLibrarySources } from './library-sources.ts';
 import { resolveNativeTscCommand } from './native-typescript.ts';
 import { npmRunOptional } from './npm-run.ts';
 import { editPackageJson } from './npm.ts';
@@ -267,7 +268,8 @@ export async function buildCleanLibrary(): Promise<void> {
  */
 export async function buildLibrary(options: BuildLibraryOptions = {}): Promise<void> {
   const { preprocessPluginFactory = (isEsm: boolean): Plugin => preprocessPlugin({ isEsm }) } = options;
-  const libFiles = await getLibFiles();
+  const sources = await listLibrarySources();
+  const libFiles = sources.map((source) => normalizeIfRelative(source));
   await buildLibraryFormat({ format: 'cjs', libFiles, preprocessPluginFactory });
   await buildLibraryFormat({ format: 'esm', libFiles, preprocessPluginFactory });
 }
@@ -607,15 +609,6 @@ async function generateIndex(params: GenerateIndexParams): Promise<GenerateIndex
 
   await generate(join(folder, RepoPaths.IndexTs), lines);
   return GenerateIndexResult.Success;
-}
-
-async function getLibFiles(): Promise<string[]> {
-  let files = await readdirPosix(RepoPaths.Src, { recursive: true });
-  files = files.map((file) => normalizeIfRelative(join(RepoPaths.Src, file)));
-  return files.filter((file) =>
-    file.endsWith(RepoPaths.TsExtension) && !file.endsWith(RepoPaths.DtsExtension) && !file.endsWith('.test.ts')
-    && !file.includes(`/${RepoPaths.TestHelpers}/`)
-  );
 }
 
 async function handleIndexDirent(params: GenerateIndexParams, dirent: Dirent): Promise<null | string> {
