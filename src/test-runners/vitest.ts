@@ -4,7 +4,17 @@
  * This module provides functions for running tests using the Vitest framework.
  */
 
-import { availableParallelism } from 'node:os';
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile
+} from 'node:fs/promises';
+import {
+  availableParallelism,
+  tmpdir
+} from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
 
 import type { OwnedOption } from './forwarded-arguments.ts';
@@ -14,11 +24,26 @@ import {
   execFromRoot,
   resolvePathFromRootSafe
 } from '../root.ts';
+import {
+  getSharedConfigFilePath,
+  SharedConfigFile
+} from '../shared-config-files.ts';
 import { assertNoOwnedArguments } from './forwarded-arguments.ts';
 
 const FULL_COVERAGE_IN_PERCENTS = 100;
 const WATCH_WORKER_DIVISOR = 2;
 const workerEnvironmentQueue = { pending: Promise.resolve<unknown>(undefined) };
+
+// The launcher reads and writes these, so `assets/vitest-launcher.mjs` holds the same texts.
+const TRACE_FILE_VARIABLE = 'TYPESCRIPT_DEV_TOOLKIT_VITEST_TRACE_FILE';
+const COMPLETED_TRACE = 'completed';
+const EARLY_STOP_CAUSES: ReadonlyMap<string, string> = new Map([
+  ['drained', 'Its event loop ran out of work while a promise was still pending, so Node.js ended the process.'],
+  ['exited', 'Something in the `vitest` process called `process.exit()`.'],
+  ['failed', 'A test, a threshold or the teardown failed, and the process then lost its exit code.'],
+  ['started', 'The `vitest` process ran none of its exit handlers, so it was ended from outside.']
+]);
+const NOT_STARTED_CAUSE = 'The `vitest` process was ended before it started to run.';
 
 const PROJECT_OPTION: OwnedOption = { names: ['--project'], replacement: 'the `projects` option' };
 const RUN_MODE_OPTION: OwnedOption = { names: ['--run', '--watch', '-w'], replacement: 'the `test`, `testCoverage` or `testWatch` wrapper' };
@@ -69,11 +94,10 @@ export type TestWatchOptions = TestOptions;
  *
  * @param options - The options for the test.
  * @returns A {@link Promise} that resolves when the tests have completed.
+ * @throws If a test fails, or if `vitest` exits with `0` before the run reached its end.
  */
 export async function test(options: TestOptions = {}): Promise<void> {
-  await execFromRoot(['vitest', 'run', ...buildProjectFlags(options.projects), ...getAdditionalArguments(options)], {
-    env: await getWorkerEnvironment(options)
-  });
+  await runToCompletion([...buildProjectFlags(options.projects), ...getAdditionalArguments(options)], options);
 }
 
 /**
@@ -81,12 +105,11 @@ export async function test(options: TestOptions = {}): Promise<void> {
  *
  * @param options - Optional coverage configuration.
  * @returns A {@link Promise} that resolves when the tests have completed.
+ * @throws If a test or a threshold fails, or if `vitest` exits with `0` before the run reached its end.
  */
 export async function testCoverage(options: TestCoverageOptions = {}): Promise<void> {
   const threshold = String(options.minCoverageInPercents ?? FULL_COVERAGE_IN_PERCENTS);
-  await execFromRoot([
-    'vitest',
-    'run',
+  await runToCompletion([
     ...buildProjectFlags(options.projects),
     '--coverage',
     `--coverage.thresholds.lines=${threshold}`,
@@ -94,7 +117,7 @@ export async function testCoverage(options: TestCoverageOptions = {}): Promise<v
     `--coverage.thresholds.branches=${threshold}`,
     `--coverage.thresholds.statements=${threshold}`,
     ...getAdditionalArguments(options)
-  ], { env: await getWorkerEnvironment(options) });
+  ], options);
 }
 
 /**
@@ -193,4 +216,32 @@ async function resolveWorkerEnvironment(options: TestOptions, isWatch: boolean):
   }
 
   return { VITEST_MAX_WORKERS: String(workers) };
+}
+
+/**
+ * Runs `vitest run` and checks that the run reached its end. The exit code alone does not say so: a `vitest` process
+ * whose event loop drains in the middle, or that is ended from outside, can exit with `0` too.
+ *
+ * @param runArguments - The arguments after `vitest run`.
+ * @param options - The options for the test.
+ * @returns A {@link Promise} that resolves when the run has completed.
+ */
+async function runToCompletion(runArguments: readonly string[], options: TestOptions): Promise<void> {
+  const workerEnvironment = await getWorkerEnvironment(options);
+  const traceFolder = await mkdtemp(join(tmpdir(), 'vitest-trace-'));
+  try {
+    const traceFile = join(traceFolder, 'trace.txt');
+    await writeFile(traceFile, '');
+    await execFromRoot([process.execPath, getSharedConfigFilePath(SharedConfigFile.VitestLauncher), 'run', ...runArguments], {
+      env: { ...workerEnvironment, [TRACE_FILE_VARIABLE]: traceFile }
+    });
+
+    const trace = await readFile(traceFile, 'utf-8');
+    if (trace !== COMPLETED_TRACE) {
+      const command = ['vitest', 'run', ...runArguments].join(' ');
+      throw new Error(`\`${command}\` exited with code 0, but the run did not complete successfully. ${EARLY_STOP_CAUSES.get(trace) ?? NOT_STARTED_CAUSE}`);
+    }
+  } finally {
+    await rm(traceFolder, { force: true, recursive: true });
+  }
 }
