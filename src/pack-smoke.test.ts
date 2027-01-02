@@ -93,9 +93,11 @@ interface FakeNpm {
 // The installed package's `package.json`, written as given.
 interface FixturePackageJson {
   readonly bin?: unknown;
+  readonly dependencies?: unknown;
   readonly exports?: unknown;
   readonly main?: string;
   readonly name: string;
+  readonly peerDependencies?: unknown;
   readonly peerDependenciesMeta?: unknown;
 }
 
@@ -659,6 +661,54 @@ describe('smokeSources', () => {
       '- bin ghost: configured, but the package declares no such bin',
       '- bin broken --help: did not load: Cannot find package \'@opt/peer\'',
       '- bin no-help --help: exited 1, expected 0: unknown option'
+    ]);
+  });
+
+  it('rejects a host-provided glob whose package an install brings and Node loads, as the smoke of the tarball does', async () => {
+    const { error } = await runSourceSmoke(
+      new Map([
+        ['node_modules/@codemirror/state/index.js', CJS_OK],
+        ['node_modules/@codemirror/view/index.js', CJS_OK],
+        // Types only, as the npm package is: no `main` and no `index.js`.
+        ['node_modules/obsidian/package.json', '{ "name": "obsidian", "types": "obsidian.d.ts" }'],
+        ['src/editor.ts', 'import \'@codemirror/state\';\nimport \'@codemirror/view\';\n'],
+        ['src/view.ts', 'import \'obsidian\';\n']
+      ]),
+      {
+        dependencies: { '@codemirror/state': '*' },
+        exports: { './*': EXPORTS['./*'] },
+        name: 'fixture',
+        peerDependencies: { '@codemirror/view': '*', 'obsidian': '*' }
+      },
+      { hostProvidedPackages: ['obsidian', '@codemirror/*'] }
+    );
+
+    expect(error?.message.split('\n')).toEqual([
+      'The pack smoke found 1 problem(s):',
+      '- hostProvidedPackages: @codemirror/* stopped no module from loading; drop it from the list'
+    ]);
+  });
+
+  it('calls a peer-bound glob needless only when its modules loaded', async () => {
+    const files = new Map([
+      ['node_modules/opt-peer/index.js', CJS_OK],
+      ['src/both.ts', 'import \'obsidian\';\nimport \'opt-peer\';\n']
+    ]);
+    const packageJson = { exports: { '.': EXPORTS['.'], './*': EXPORTS['./*'] }, name: 'fixture', peerDependenciesMeta: { 'opt-peer': { optional: true } } };
+    const options = { hostProvidedPackages: ['obsidian'], peerBoundModules: ['.', 'both'] };
+
+    // The barrel of `.` was not generated, and the host-provided package stops `both` before its peer does.
+    const unloaded = await runSourceSmoke(files, packageJson, options);
+    expect(unloaded.error?.message.split('\n')).toEqual([
+      'The pack smoke found 1 problem(s):',
+      expect.stringMatching(/^- import fixture: ERR_MODULE_NOT_FOUND Cannot find module '\S+index\.mjs'/) as unknown
+    ]);
+
+    const crashed = await runSourceSmoke(new Map([...files, ['src/both.ts', 'process.exit(3);\n']]), packageJson, options);
+    expect(crashed.error?.message.split('\n')).toEqual([
+      'The pack smoke found 2 problem(s):',
+      '- the esm probe crashed with exit code 3: ',
+      '- hostProvidedPackages: obsidian stopped no module from loading; drop it from the list'
     ]);
   });
 

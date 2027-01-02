@@ -221,9 +221,11 @@ type FailureVerdict = 'host-provided' | 'peer-bound' | 'problem';
 // The part of the installed `package.json` read here.
 interface InstalledPackageJson {
   readonly bin?: Readonly<Record<string, string>> | string;
+  readonly dependencies?: Readonly<Record<string, string>>;
   readonly exports?: ExportsValue;
   readonly main?: string;
   readonly name: string;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
   readonly peerDependenciesMeta?: Readonly<Record<string, PeerDependencyMeta>>;
   readonly type?: string;
 }
@@ -298,8 +300,14 @@ interface SourceHooksData {
   // The compiled code of each source.
   readonly codeBySource: Readonly<Record<string, string>>;
 
-  // The globs over the names of the packages to hide.
-  readonly hiddenPackages: readonly string[];
+  // The optional peers no dependency installs.
+  readonly hiddenPeers: readonly string[];
+
+  // The globs over the names of the host-provided packages, which are hidden unless the package's install brings them.
+  readonly hostProvidedPackages: readonly string[];
+
+  // The dependencies and the required peers, which an install brings, so they load or fail as they do there.
+  readonly installedPackages: readonly string[];
 
   // The output file behind each exported specifier.
   readonly outputBySpecifier: Readonly<Record<string, string>>;
@@ -377,7 +385,9 @@ registerHooks({
     const isPath = /^(?:[./]|[a-z][a-z\\d+.-]*:)/i.test(specifier);
     const packageName = specifier.split('/', specifier.startsWith('@') ? 2 : 1).join('/');
     const isRequire = context.conditions.includes('require');
-    if (!isPath && DATA.hiddenPackages.some((pattern) => posix.matchesGlob(packageName, pattern))) {
+    const isHidden = DATA.hiddenPeers.includes(packageName)
+      || !DATA.installedPackages.includes(packageName) && DATA.hostProvidedPackages.some((pattern) => posix.matchesGlob(packageName, pattern));
+    if (!isPath && isHidden) {
       // A dependency that tries an optional package recognizes its absence by this code, which differs per loader. The
       // name is quoted apart from the text, because Node prints this line when a bin fails on the error.
       const code = isRequire ? 'MODULE_NOT_FOUND' : 'ERR_MODULE_NOT_FOUND';
@@ -409,7 +419,6 @@ class PackSmoke {
   private readonly smokeFolder: string;
   private readonly temporaryFolder: string;
   private readonly usedHostPatterns = new Set<string>();
-  private readonly usedPeerPatterns = new Set<string>();
 
   public constructor(params: PackSmokeConstructorParams) {
     this.bins = params.bins;
@@ -458,7 +467,12 @@ class PackSmoke {
     const acceptedPeers = new Set(this.installedOptionalPeers.map((peer) => peer.name));
     const hooksData: SourceHooksData = {
       codeBySource: await compileSources(packageFolder, sources),
-      hiddenPackages: [...optionalPeers.filter((name) => !acceptedPeers.has(name)), ...this.hostProvidedPackages],
+      hiddenPeers: optionalPeers.filter((name) => !acceptedPeers.has(name)),
+      hostProvidedPackages: this.hostProvidedPackages,
+      installedPackages: [
+        ...Object.keys(packageJson.dependencies ?? {}),
+        ...Object.keys(packageJson.peerDependencies ?? {}).filter((name) => !optionalPeers.includes(name))
+      ],
       outputBySpecifier: Object.fromEntries(
         modules.flatMap(({ filePath, subpaths }) => subpaths.map((subpath): [string, string] => [toSpecifier(packageName, subpath), toUrl(filePath)]))
       ),
@@ -470,12 +484,13 @@ class PackSmoke {
     this.nodeArguments = ['--import', toUrl(hooksPath)];
 
     this.checkAcceptedPeers(optionalPeers);
-    await this.checkFormat({ format: 'esm', modules, optionalPeers });
+    const loadedModules = await this.checkFormat({ format: 'esm', modules, optionalPeers });
     this.checkHostPatterns();
     for (const pattern of this.peerBoundModules) {
-      if (modules.every((exportedModule) => !isMatchedBy(exportedModule, pattern))) {
+      const matchedModules = modules.filter((exportedModule) => isMatchedBy(exportedModule, pattern));
+      if (matchedModules.length === 0) {
         this.problems.push(`peerBoundModules: ${pattern} names no exported module`);
-      } else if (!this.usedPeerPatterns.has(pattern)) {
+      } else if (matchedModules.every((exportedModule) => loadedModules.has(exportedModule))) {
         this.problems.push(`peerBoundModules: ${pattern} loads without any optional peer; drop it from the list`);
       }
     }
@@ -510,11 +525,11 @@ class PackSmoke {
     }
   }
 
-  // Loads the modules of one format and judges each failure.
-  private async checkFormat(params: CheckFormatParams): Promise<void> {
+  // Loads the modules of one format, judges each failure and returns the modules that loaded.
+  private async checkFormat(params: CheckFormatParams): Promise<ReadonlySet<ExportedModule>> {
     const { format, modules, optionalPeers } = params;
     const probeFailures = await this.probe(format, modules);
-    const failures = new Map(probeFailures.map((failure) => [failure.specifier, failure]));
+    const failures = new Map((probeFailures ?? []).map((failure) => [failure.specifier, failure]));
     let allowedCount = 0;
     let hostBoundCount = 0;
     for (const exportedModule of modules) {
@@ -535,6 +550,7 @@ class PackSmoke {
     this.dependencies.log(
       `pack smoke: ${format === 'esm' ? 'imported' : 'required'} ${String(modules.length)} module(s), ${String(allowedCount)} of them peer-bound and stopped by a missing optional peer${hostClause}`
     );
+    return new Set(probeFailures ? modules.filter((exportedModule) => !failures.has(exportedModule.specifier)) : []);
   }
 
   private checkHostPatterns(): void {
@@ -704,11 +720,8 @@ class PackSmoke {
     }
 
     const missingPeer = missingPackage !== null && optionalPeers.includes(missingPackage) ? missingPackage : null;
-    const peerPatterns = missingPeer === null ? [] : this.peerBoundModules.filter((pattern) => isMatchedBy(exportedModule, pattern));
-    for (const pattern of peerPatterns) {
-      this.usedPeerPatterns.add(pattern);
-    }
-    if (peerPatterns.length > 0) {
+    const isPeerBound = this.peerBoundModules.some((pattern) => isMatchedBy(exportedModule, pattern));
+    if (missingPeer !== null && isPeerBound) {
       return 'peer-bound';
     }
 
@@ -740,7 +753,8 @@ class PackSmoke {
     return join(this.temporaryFolder, parseNpmPackOutput(result.stdout).filename);
   }
 
-  private async probe(format: ModuleFormat, modules: readonly ExportedModule[]): Promise<LoadFailure[]> {
+  // Returns `null`, and reports it, when the probe crashed, so it is unknown which modules load.
+  private async probe(format: ModuleFormat, modules: readonly ExportedModule[]): Promise<LoadFailure[] | null> {
     const probePath = join(this.smokeFolder, 'pack-smoke-probe.mjs');
     await writeFile(probePath, PROBE_SOURCE, 'utf-8');
     const listPath = join(this.temporaryFolder, `${format}-modules.json`);
@@ -749,7 +763,7 @@ class PackSmoke {
     const result = await this.dependencies.run(['node', ...this.nodeArguments, probePath, format, listPath, resultPath], this.smokeFolder);
     if (result.exitCode !== 0 || !existsSync(resultPath)) {
       this.problems.push(`the ${format} probe crashed with exit code ${String(result.exitCode)}: ${firstLine(result.stderr)}`);
-      return [];
+      return null;
     }
 
     return await readJson<LoadFailure[]>(resultPath);
@@ -812,10 +826,11 @@ export async function smokePack(options: SmokePackOptions = {}): Promise<void> {
 /**
  * Checks the options of {@link smokePack} against the sources, with no build, no pack and no install, so a repository can
  * call it from a test and its gate finds a module or a bin that is missing from the lists. Every exported module is
- * compiled from `src` in memory and imported, and every bin is run, in a process where each optional peer and each
- * host-provided package is missing for the package and for its dependencies.
+ * compiled from `src` in memory and imported, and every bin is run, in a process where each optional peer is missing for
+ * the package and for its dependencies. So is each host-provided package, unless it is a dependency or a required peer:
+ * an install brings that one, so it loads or fails as it does there.
  *
- * It expects the layout `buildLibrary` writes: `src/<module>.ts` becomes `dist/lib/esm/<module>.mjs`. It does not see what
+ * It needs Node 22.15 or newer, for `registerHooks`. It expects the layout `buildLibrary` writes: `src/<module>.ts` becomes `dist/lib/esm/<module>.mjs`. It does not see what
  * only the tarball shows: a file left out of `files`, a peer the install brings in, the CommonJS output, the types.
  *
  * @param options - The options `smokePack` gets.
