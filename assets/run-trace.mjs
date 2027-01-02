@@ -39,12 +39,12 @@ process.on('exit', () => {
 });
 
 /**
- * Records that the run reached its end. Call it once the runner has set the exit code: a runner reports a failed test
+ * Records that the run reached its end. It takes the exit code the process is to have: a runner reports a failed test
  * or threshold through that code alone, and a process ended from outside before it exits by itself loses it.
  */
-export function recordEnd() {
+export function recordEnd(exitCode) {
   isEnded = true;
-  record(process.exitCode ? RunTrace.Failed : RunTrace.Completed);
+  record(exitCode ? RunTrace.Failed : RunTrace.Completed);
 }
 
 function record(trace) {

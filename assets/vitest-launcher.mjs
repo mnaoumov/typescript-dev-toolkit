@@ -26,5 +26,5 @@ async function run() {
   const cli = createCLI();
   cli.parse(process.argv, { run: false });
   await cli.runMatchedCommand();
-  recordEnd();
+  recordEnd(process.exitCode);
 }

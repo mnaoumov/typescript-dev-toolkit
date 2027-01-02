@@ -37,8 +37,7 @@ const JEST_BIN = join(REPOSITORY_NODE_MODULES, 'jest/bin/jest.js');
 const TERMINATE_IN_TEST_FILE = 'onTestFileStart() { process.reallyExit(0); }';
 const EXIT_IN_TEST_FILE = 'onTestFileStart() { process.exit(0); }';
 const TERMINATE_BEFORE_THRESHOLDS = 'onRunComplete() { process.reallyExit(0); }';
-// Ends the process after every exit handler that jest and the launcher have added by the time the event loop drains.
-const LOSE_EXIT_CODE = 'onRunStart() { process.on("beforeExit", () => { process.on("exit", () => { process.reallyExit(0); }); }); }';
+const LOSE_EXIT_CODE = 'onRunStart() { process.on("exit", () => { process.reallyExit(0); }); }';
 const PENDING_SETUP = 'module.exports = () => new Promise(() => {});\n';
 let fixtureFolder = '';
 let originalCwd = '';
@@ -83,6 +82,11 @@ it('does not see the trace file', () => {
   writeFileSync('tests-ended.txt', '');
 });
 `
+  );
+  // In band, a test shares `performance` with jest itself.
+  writeFileSync(
+    join(fixtureFolder, 'src/mocks-performance.js'),
+    'it(\'mocks\', () => { performance.mark = jest.fn(); performance.getEntriesByName = jest.fn(); });\n'
   );
   writeFileSync(join(fixtureFolder, 'src/failing.js'), 'it(\'fails\', () => { expect(1).toBe(2); });\n');
   process.chdir(fixtureFolder);
@@ -149,6 +153,16 @@ describe('a jest run that reaches its end', () => {
     await expect(test()).rejects.toThrow('Command failed with exit code 1');
   });
 
+  it('keeps a testFailureExitCode of 0', async () => {
+    writeConfig({ extraOptions: { testFailureExitCode: 0, testMatch: ['**/failing.js'] } });
+    await expect(test()).resolves.toBeUndefined();
+  });
+
+  it.each([false, true])('passes when a test leaves performance mocked, with forceExit %s', async (forceExit) => {
+    writeConfig({ extraOptions: { forceExit, testMatch: ['**/mocks-performance.js'] } });
+    await expect(test()).resolves.toBeUndefined();
+  });
+
   it('fails when it missed a threshold and then lost its exit code', async () => {
     writeConfig({ reporterBody: LOSE_EXIT_CODE });
     await expect(testCoverage()).rejects.toThrow('the process then lost its exit code');
@@ -162,7 +176,7 @@ describe('a jest run that reaches its end', () => {
 });
 
 describe('a jest command that runs no test', () => {
-  it.each(['--clearCache', '--help', '--listTests', '--showConfig', '--version'])('passes with %s', async (option) => {
+  it.each(['--clearCache', '--clearCache=true', '--help', '--listTests', '--showConfig', '--version'])('passes with %s', async (option) => {
     writeConfig({ extraOptions: { cacheDirectory: './jest-cache' } });
     await expect(test({ additionalArguments: [option] })).resolves.toBeUndefined();
     expect(existsSync(join(fixtureFolder, 'tests-ended.txt'))).toBe(false);

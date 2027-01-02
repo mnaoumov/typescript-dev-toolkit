@@ -7,33 +7,42 @@
 
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 
 import { recordEnd } from './run-trace.mjs';
 
-// `@jest/core` puts this mark on the performance timeline once the tests, the reporters, the coverage thresholds and
-// the teardown are done. The promise of `run()` does not say so: `forceExit` ends the process before it settles.
-const RUN_END_MARK = 'jest/runCLI:end';
-
 // `jest` exits with `0` on these before it gets to a test, so there is no run to complete.
 const OPTIONS_WITHOUT_RUN = new Set(['--clear-cache', '--clearCache', '--help', '--show-config', '--showConfig', '--version', '-h', '-v']);
-const hasRun = !process.argv.some((argument) => OPTIONS_WITHOUT_RUN.has(argument));
 
-process.on('exit', recordEndIfReached);
-
-// Without `forceExit`, `jest` sets its exit code in an exit handler that it adds after the run, so this one moves
-// behind it.
-process.once('beforeExit', () => {
-  process.off('exit', recordEndIfReached);
-  process.on('exit', recordEndIfReached);
-});
+if (process.argv.some((argument) => OPTIONS_WITHOUT_RUN.has(argument.replace(/=true$/u, '')))) {
+  process.on('exit', recordEnd);
+}
 
 // The project's own `jest`, not one installed beside this package.
-createRequire(join(process.cwd(), 'package.json'))('jest/bin/jest');
+const requireFromProject = createRequire(join(process.cwd(), 'package.json'));
+recordEndOfRun(requireFromProject);
+requireFromProject('jest/bin/jest');
 
-function recordEndIfReached() {
-  if (!hasRun || performance.getEntriesByName(RUN_END_MARK).length > 0) {
-    recordEnd();
+/**
+ * Wraps the `runCLI` that `jest-cli` takes from `@jest/core`. It settles once the tests, the reporters, the coverage
+ * thresholds and the teardown are done, and `jest-cli` acts on `forceExit` only after that. The promise of `run()` of
+ * `jest-cli` is too late, because `forceExit` ends the process before it settles.
+ */
+function recordEndOfRun(require) {
+  const requireFromJest = createRequire(require.resolve('jest'));
+  const requireFromJestCli = createRequire(requireFromJest.resolve('jest-cli'));
+  const core = requireFromJestCli('@jest/core');
+
+  async function runCLI(...parameters) {
+    const result = await core.runCLI(...parameters);
+    const { globalConfig, results } = result;
+    // `jest-cli` turns the result into the exit code only when the process exits.
+    recordEnd(process.exitCode || (results.success ? 0 : globalConfig.testFailureExitCode));
+    return result;
   }
+
+  // The exports of `@jest/core` are getters that cannot be replaced, so the cached module gets an object over them.
+  requireFromJestCli.cache[requireFromJestCli.resolve('@jest/core')].exports = Object.create(core, {
+    runCLI: { enumerable: true, value: runCLI }
+  });
 }
