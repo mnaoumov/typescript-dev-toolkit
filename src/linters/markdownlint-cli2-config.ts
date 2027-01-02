@@ -12,6 +12,7 @@ import type { MarkdownlintCli2ConfigurationSchema as MarkdownlintCli2ConfigSchem
 
 import { CLAUDE_WORKTREES_IGNORE_GLOB } from './lint-ignores.ts';
 import { NODE_MODULES_IGNORE_GLOB } from './markdownlint-ignores.ts';
+import { agentsFileShapeRule } from './markdownlint-rules/agents-file-shape.ts';
 import { noBareChangelogIssueReferenceRule } from './markdownlint-rules/no-bare-changelog-issue-reference.ts';
 import { noJudgingWordsRule } from './markdownlint-rules/no-judging-words.ts';
 import { noSoftBreakInParagraphRule } from './markdownlint-rules/no-soft-break-in-paragraph.ts';
@@ -22,6 +23,9 @@ import { preferNodeProtocolInCodeRule } from './markdownlint-rules/prefer-node-p
  */
 export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
   config: {
+    // An `AGENTS.md` too long to load into every session, or one that does not name a topic file under `docs/agents/` or
+    // `.agents/docs/`. `{ maxCharacters: ... }` and `{ topicFolders: [...] }` change the size and the folders.
+    'agents-file-shape': true,
     'MD009': {
       // The default is `2`, which lets a line ending in exactly two spaces pass, because CommonMark reads them as a
       // hard line break. Nobody can see that break in the source, and an editor that trims on save removes it, so a
@@ -80,6 +84,7 @@ export const obsidianDevUtilsConfig: MarkdownlintCli2ConfigSchema = {
     'relative-links': true
   },
   customRules: [
+    agentsFileShapeRule,
     noBareChangelogIssueReferenceRule,
     noJudgingWordsRule,
     noSoftBreakInParagraphRule,
