@@ -17,6 +17,7 @@ const RunTrace = {
   Completed: 'completed',
   Drained: 'drained',
   Exited: 'exited',
+  Failed: 'failed',
   Started: 'started'
 };
 
@@ -59,5 +60,7 @@ async function run() {
   cli.parse(process.argv, { run: false });
   await cli.runMatchedCommand();
   isCompleted = true;
-  record(RunTrace.Completed);
+  // `vitest` reports a failed test or threshold through the exit code alone, and a process ended from outside before it
+  // exits by itself loses that code.
+  record(process.exitCode ? RunTrace.Failed : RunTrace.Completed);
 }

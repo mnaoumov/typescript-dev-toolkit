@@ -37,6 +37,7 @@ const TERMINATE_IN_TEST_FILE = '{ onTestCaseReady() { process.reallyExit(0); } }
 const EXIT_IN_TEST_FILE = '{ onTestCaseReady() { process.exit(0); } }';
 const DRAIN = '{ onTestRunStart() { return new Promise(() => {}); } }';
 const TERMINATE_BEFORE_COVERAGE_REPORT = '{ onTestRunEnd() { process.reallyExit(0); } }';
+const LOSE_EXIT_CODE = '{ onInit() { process.on("exit", () => { process.reallyExit(0); }); } }';
 let fixtureFolder = '';
 let originalCwd = '';
 
@@ -107,6 +108,12 @@ describe('a vitest run that exits with 0 before its end', () => {
 });
 
 describe('a vitest run that reaches its end', () => {
+  it('fails when it missed a threshold and then lost its exit code', async () => {
+    writeConfig(LOSE_EXIT_CODE);
+    await expect(testCoverage()).rejects.toThrow('the process then lost its exit code');
+    await expect(testCoverage({ minCoverageInPercents: 0 })).resolves.toBeUndefined();
+  });
+
   it.each(['\'default\'', '\'json\'', '{}'])('passes with the reporter %s', async (reporter) => {
     writeConfig(reporter);
     await expect(test()).resolves.toBeUndefined();

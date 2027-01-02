@@ -40,6 +40,7 @@ const COMPLETED_TRACE = 'completed';
 const EARLY_STOP_CAUSES: ReadonlyMap<string, string> = new Map([
   ['drained', 'Its event loop ran out of work while a promise was still pending, so Node.js ended the process.'],
   ['exited', 'Something in the `vitest` process called `process.exit()`.'],
+  ['failed', 'A test, a threshold or the teardown failed, and the process then lost its exit code.'],
   ['started', 'The `vitest` process ran none of its exit handlers, so it was ended from outside.']
 ]);
 const NOT_STARTED_CAUSE = 'The `vitest` process was ended before it started to run.';
@@ -238,7 +239,7 @@ async function runToCompletion(runArguments: readonly string[], options: TestOpt
     const trace = await readFile(traceFile, 'utf-8');
     if (trace !== COMPLETED_TRACE) {
       const command = ['vitest', 'run', ...runArguments].join(' ');
-      throw new Error(`\`${command}\` exited with code 0 but stopped before its report, so its result is unknown. ${EARLY_STOP_CAUSES.get(trace) ?? NOT_STARTED_CAUSE}`);
+      throw new Error(`\`${command}\` exited with code 0, but the run did not complete successfully. ${EARLY_STOP_CAUSES.get(trace) ?? NOT_STARTED_CAUSE}`);
     }
   } finally {
     await rm(traceFolder, { force: true, recursive: true });

@@ -188,10 +188,11 @@ describe('Vitest wrappers', () => {
     ['started', 'it was ended from outside'],
     ['drained', 'Its event loop ran out of work'],
     ['exited', 'called `process.exit()`'],
+    ['failed', 'the process then lost its exit code'],
     [undefined, 'was ended before it started to run']
   ])('fails a run that exited with 0 and left the trace %s', async (trace, cause) => {
     mockRun(trace);
-    const message = '`vitest run --project=unit-tests --project=unit-tests:*` exited with code 0 but stopped before its report';
+    const message = '`vitest run --project=unit-tests --project=unit-tests:*` exited with code 0, but the run did not complete successfully';
     await expect(test({ projects: ['unit-tests'] })).rejects.toThrow(message);
     await expect(test()).rejects.toThrow(cause);
     await expect(testCoverage()).rejects.toThrow(cause);
