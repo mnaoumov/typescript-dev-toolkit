@@ -1,5 +1,25 @@
 # CHANGELOG
 
+## 19.2.0
+
+This release has 2 new features, 4 fixes and 1 improvement. 1 maintenance commit (tests, build, CI, refactoring, dependencies) is not listed.
+
+### New
+
+- **pack-smoke:** check the pack smoke options against the sources with `smokeSources`
+- **markdownlint:** report an AGENTS.md too long to load, or a topic file it does not name
+
+### Fixed
+
+- **test-runners:** fail a jest run that exits with 0 before its end
+- **test-runners:** fail a vitest run that exits with 0 before its end
+- **docs-site:** warn on a link whose host is down, as the markdown check does
+- **markdownlint:** warn on a forum.obsidian.md link while the forum is down
+
+### Improved
+
+- **docs-site:** parse a snippet program without the parts its check never reads
+
 ## 19.1.0
 
 This release has 1 new feature and 1 fix. 3 maintenance commits (tests, build, CI, refactoring, dependencies) are not listed.
