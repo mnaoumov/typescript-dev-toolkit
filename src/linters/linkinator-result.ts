@@ -23,6 +23,8 @@ const NO_ANSWER_STATUS = '0';
 /**
  * The statuses that, on a given host, say nothing about whether the link is right, so a run failing only on them warns.
  *
+ * - `forum.obsidian.md` → `0`, `500`: while the forum is down it drops connections or answers every page, a right one
+ *   included, with an empty `500`. A missing topic or page answers `404` while it is up.
  * - `img.shields.io` → `0`: a badge URL is generated from a template, so a host that does not answer at all (a timeout,
  *   a reset, a DNS failure) says nothing about the link. A badge with a wrong path still gets a real `404`.
  * - `github.com` → `403`, `429`: GitHub throttles unauthenticated page fetches from CI runner addresses with a `403`
@@ -30,6 +32,7 @@ const NO_ANSWER_STATUS = '0';
  *   which stays an error, as a private one does to an unauthenticated request.
  */
 export const TOLERATED_STATUSES_BY_HOST: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['forum.obsidian.md', new Set(['500', NO_ANSWER_STATUS])],
   ['github.com', new Set(['403', '429'])],
   ['img.shields.io', new Set([NO_ANSWER_STATUS])]
 ]);
@@ -100,13 +103,14 @@ export function getToleratedLinksOnlyFailure(result: ExecResult): LinkinatorBrok
 /**
  * Returns the badge links that are the ONLY cause of a failed `linkinator` run.
  *
- * @deprecated Use {@link getToleratedLinksOnlyFailure}, which also tolerates GitHub's throttling. Removed in the next
- * major.
+ * @deprecated Use {@link getToleratedLinksOnlyFailure}, which also tolerates the other hosts of
+ * {@link TOLERATED_STATUSES_BY_HOST}. Removed in the next major.
  * @param result - The result of the run.
  * @returns The unanswered badge links, or `null` when the run's failure is not only those.
  */
 export function getUnansweredBadgeLinksOnlyFailure(result: ExecResult): LinkinatorBrokenLink[] | null {
-  return getLinksOnlyFailure(result, (link) => link.status === NO_ANSWER_STATUS && isToleratedLink(link));
+  // eslint-disable-next-line @typescript-eslint/no-deprecated -- Both are deprecated together, and the shared map also holds hosts that serve no badges.
+  return getLinksOnlyFailure(result, (link) => isToleratedLink(link) && BADGE_HOSTS.has(new URL(link.url).hostname));
 }
 
 function getLinksOnlyFailure(result: ExecResult, isTolerated: (link: LinkinatorBrokenLink) => boolean): LinkinatorBrokenLink[] | null {

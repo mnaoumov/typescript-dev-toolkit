@@ -39,5 +39,7 @@ describe('getUnansweredBadgeLinksOnlyFailure', () => {
     expect(getUnansweredBadgeLinksOnlyFailure(failedWith('[0] https://img.shields.io/x'))).toEqual([{ status: '0', url: 'https://img.shields.io/x' }]);
     // eslint-disable-next-line @typescript-eslint/no-deprecated, import-x/no-deprecated -- The deprecated export is what is under test.
     expect(getUnansweredBadgeLinksOnlyFailure(failedWith('[403] https://github.com/a/b'))).toBeNull();
+    // eslint-disable-next-line @typescript-eslint/no-deprecated, import-x/no-deprecated -- The deprecated export is what is under test.
+    expect(getUnansweredBadgeLinksOnlyFailure(failedWith('[0] https://forum.obsidian.md/t/topic/1'))).toBeNull();
   });
 });

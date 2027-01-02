@@ -157,6 +157,20 @@ const LINKINATOR_CONFIG_FILE_NAME = 'linkinator.config.json';
  */
 const CLOUDFLARE_ORIGIN_FAILURE_STATUS_CODES = ['520', '521', '522', '523', '524'] as const;
 
+function describeToleratedStatus(status: string): string {
+  switch (status) {
+    case '0': {
+      return 'the host did not answer';
+    }
+    case '500': {
+      return 'the host failed with a server error';
+    }
+    default: {
+      return 'the host refused or throttled the request';
+    }
+  }
+}
+
 /**
  * Lists the markdown files to hand to `linkinator`.
  *
@@ -218,8 +232,9 @@ async function runLinkinator(linkCheckFiles: string[], skipConfigFolder: null | 
   // the retries warns, because GitHub answering 504 for every repository failed releases with nothing wrong in them.
   // A 500 stays an error, since it is the target's own application failing and can be permanent. 520 to 524 are
   // Cloudflare failing to reach the origin (shields.io answered 520 while it was down), so they warn like a 502.
-  // A status 0 (no answer at all) stays an error, because a dead domain answers nothing either, except on a badge
-  // host: `linkinator` cannot scope a status code to a host, so a run whose only broken links are those is read here.
+  // A status 0 (no answer at all) stays an error too, because a dead domain answers nothing either. A host listed in
+  // TOLERATED_STATUSES_BY_HOST is the exception for both: `linkinator` cannot scope a status code to a host, so a run
+  // whose only broken links are tolerated ones is read here.
   const result = await execFromRoot([
     ...resolveToolCommand({ tool: 'linkinator' }),
     '--server-root',
@@ -263,8 +278,7 @@ async function runLinkinator(linkCheckFiles: string[], skipConfigFolder: null | 
     throw new Error(`linkinator failed with ${exitDescription}; its output above names the broken links.`);
   }
   for (const link of toleratedLinks) {
-    const cause = link.status === '0' ? 'the badge host did not answer' : 'the host refused or throttled the request';
-    console.warn(`WARNING: ${cause} for ${link.url} (status ${link.status}); not counted as a broken link.`);
+    console.warn(`WARNING: ${describeToleratedStatus(link.status)} for ${link.url} (status ${link.status}); not counted as a broken link.`);
   }
 }
 

@@ -191,7 +191,23 @@ describe('lint', () => {
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('refused or throttled'));
     });
 
+    // While the Obsidian forum was down, a release gate saw a dropped connection, and a probe later a steady 500.
     it.each([
+      ['0', 'the host did not answer'],
+      ['500', 'the host failed with a server error']
+    ])('only warns when the Obsidian forum is down and answers %s', async (status, cause) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(vi.fn());
+      failWith(`[${status}] https://forum.obsidian.md/t/topic/1`);
+      await lint();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `WARNING: ${cause} for https://forum.obsidian.md/t/topic/1 (status ${status}); not counted as a broken link.`
+      );
+    });
+
+    it.each([
+      ['a forum topic with a real 404', '[404] https://forum.obsidian.md/t/no-such-topic/1'],
+      ['a forum 500 beside another broken link', '[500] https://forum.obsidian.md/t/topic/1\n[404] https://example.com/'],
+      ['another host answering 500', '[500] https://example.com/'],
       ['a badge with a real 404', '[404] https://img.shields.io/npm/v/nope'],
       ['a github.com page with a real 404', '[404] https://github.com/mnaoumov/no-such-repository'],
       ['another host answering 403', '[403] https://example.com/'],
